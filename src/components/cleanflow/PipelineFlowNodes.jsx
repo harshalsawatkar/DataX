@@ -63,17 +63,14 @@ export default function PipelineFlowNodes({ currentStep = '04', onNavigate, isPa
             </div>
             {isLive ? (
               <span className={`flex items-center gap-1 px-2 py-0.5 rounded-full ${isPaused ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'} text-[10px] font-semibold border shrink-0 ml-1`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isPaused ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'}`} />
                 {isPaused ? 'Paused' : 'Live'}
               </span>
             ) : isStep03 ? (
               <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-semibold border border-blue-200 shrink-0 ml-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                 Setting up
               </span>
             ) : hasSourceCreds ? (
               <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 shrink-0 ml-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 Ready
               </span>
             ) : (
@@ -123,12 +120,10 @@ export default function PipelineFlowNodes({ currentStep = '04', onNavigate, isPa
             
             {isLive ? (
               <span className={`flex items-center gap-1 px-2 py-0.5 rounded-full ${isPaused ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'} text-[10px] font-semibold border shrink-0 ml-1`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isPaused ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'}`} />
                 {isPaused ? 'Paused' : 'Live'}
               </span>
             ) : isStep04 ? (
               <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-semibold border border-blue-200 shrink-0 ml-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                 Setting up
               </span>
             ) : isStep03 ? (
@@ -137,7 +132,6 @@ export default function PipelineFlowNodes({ currentStep = '04', onNavigate, isPa
               </span>
             ) : (
               <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 shrink-0 ml-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 Ready
               </span>
             )}
@@ -189,17 +183,14 @@ export default function PipelineFlowNodes({ currentStep = '04', onNavigate, isPa
 
             {isLive ? (
               <span className={`flex items-center gap-1 px-2 py-0.5 rounded-full ${isPaused ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'} text-[10px] font-semibold border shrink-0 ml-1`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isPaused ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'}`} />
                 {isPaused ? 'Paused' : 'Live'}
               </span>
             ) : isStep06 ? (
               <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-semibold border border-blue-200 shrink-0 ml-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                 Setting up
               </span>
             ) : hasTargetCreds ? (
               <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 shrink-0 ml-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 Ready
               </span>
             ) : (

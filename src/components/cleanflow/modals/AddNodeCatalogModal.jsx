@@ -1,16 +1,24 @@
 import React from 'react';
 import { X, Search, Sparkles } from 'lucide-react';
-import { OPERATIONAL_CATALOG } from '../constants/nodeCatalog';
+import { OPERATIONAL_CATALOG, connectionTargetTypes } from '../constants/nodeCatalog';
 
 export default function AddNodeCatalogModal({
   isOpen,
   onClose,
+  targetsOnly = false,
   addNodeSearch,
   setAddNodeSearch,
   handleAddNodeFromCatalog,
   onOpenAiBuild
 }) {
   if (!isOpen) return null;
+
+  const categories = targetsOnly
+    ? OPERATIONAL_CATALOG.map(category => ({
+      ...category,
+      items: category.items.filter(item => connectionTargetTypes.has(item.type))
+    }))
+    : OPERATIONAL_CATALOG;
 
   const getCategoryTitle = (catStr) => {
     if (catStr.includes('Sources')) return 'SOURCES';
@@ -33,8 +41,8 @@ export default function AddNodeCatalogModal({
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-slate-200 mb-4 flex items-start justify-between">
           <div>
-            <h3 id="add-node-title" className="text-xl font-semibold">Add a node</h3>
-            <p className="text-xs text-slate-500 mt-1">Sources, intelligence, routing and targets</p>
+            <h3 id="add-node-title" className="text-xl font-semibold">{targetsOnly ? 'Add a target' : 'Add a node'}</h3>
+            <p className="text-xs text-slate-500 mt-1">{targetsOnly ? 'Choose where this workflow writes its results.' : 'Sources, intelligence, routing and targets'}</p>
           </div>
           <button aria-label="Close"
             onClick={onClose}
@@ -60,7 +68,7 @@ export default function AddNodeCatalogModal({
         </div>
 
         {/* AI Helper Banner */}
-        <div className="px-6 pb-4">
+        {!targetsOnly && <div className="px-6 pb-4">
           <div className="p-3.5 px-4 rounded-lg bg-[#EEF1FF] dark:bg-[#2D55F5]/10 border border-[#D0E0FF] dark:border-[#2D55F5]/30 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <Sparkles className="w-4 h-4 text-[#2D55F5] shrink-0" />
@@ -84,12 +92,12 @@ export default function AddNodeCatalogModal({
               <span>Build with AI</span>
             </button>
           </div>
-        </div>
+        </div>}
 
         {/* Catalog Grid */}
         <div className="flex-1 overflow-y-auto px-6 pb-6 space-y-4">
-          {!OPERATIONAL_CATALOG.some(category => category.items.some(item => [item.name, item.desc].some(text => text.toLowerCase().includes(addNodeSearch.toLowerCase())))) && <p role="status" className="py-4 text-sm text-slate-500">No matching nodes</p>}
-          {OPERATIONAL_CATALOG.map((cat) => {
+          {!categories.some(category => category.items.some(item => [item.name, item.desc].some(text => text.toLowerCase().includes(addNodeSearch.toLowerCase())))) && <p role="status" className="py-4 text-sm text-slate-500">No matching nodes</p>}
+          {categories.map((cat) => {
             const filtered = cat.items.filter(
               (item) =>
                 !addNodeSearch ||

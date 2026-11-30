@@ -607,9 +607,6 @@ export default function SapBwPocDashboard({ onBackToWebsite, onBackToThreads, on
                     </h3>
                   </div>
                   <div className="flex items-center gap-2 text-[10px] font-mono">
-                    <span className={`w-2 h-2 rounded-full ${
-                      pipelineStatus === 'RUNNING' ? 'bg-amber-400 animate-ping' : pipelineStatus === 'COMPLETED' ? 'bg-emerald-400' : 'bg-slate-500'
-                    }`} />
                     <span className="text-slate-400">
                       {pipelineStatus === 'RUNNING' ? 'ORCHESTRATING...' : pipelineStatus === 'COMPLETED' ? 'EXECUTION COMPLETED' : 'HARNESS READY'}
                     </span>

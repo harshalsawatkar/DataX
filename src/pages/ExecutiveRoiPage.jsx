@@ -1,454 +1,165 @@
-import React, { useState, useEffect } from 'react';
-import DataXAppShell from '../components/common/DataXAppShell';
-import { useRuleEngine } from '../context/RuleEngineContext';
-import { 
-  Lock, 
-  Printer, 
-  Check, 
-  Copy, 
-  ShieldCheck, 
-  CheckCircle2 
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { FileText, Lock } from 'lucide-react';
 import { api } from '../services/apiClient';
 
-export default function ExecutiveRoiPage({ onSwitchToMarketing }) {
-  const { activeThread } = useRuleEngine();
-  const [metrics, setMetrics] = useState(null);
-  const [loading, setLoading] = useState(true);
+const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const number = new Intl.NumberFormat('en-US');
+const gradient = 'bg-[#0B1120] bg-gradient-to-r from-[#283573] via-[#10152B] to-[#0B1120]';
+const panel = 'rounded-[20px] border border-[#DFE3ED] bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#1E1E24]';
+const riskRealizationRate = 0.15;
+const investigationHoursPerAnomaly = 0.25;
+const referencePaybackDays = 12;
+const controls = [
+  { key: 'volume', label: 'Monthly transaction volume', initial: 750000, min: 100000, max: 5000000, step: 50000, format: value => `${number.format(value)} records` },
+  { key: 'anomalyRate', label: 'Legacy anomaly rate', initial: 1.2, min: 0.1, max: 10, step: 0.1, format: value => `${value}%` },
+  { key: 'transactionValue', label: 'Average value per transaction', initial: 650, min: 50, max: 5000, step: 25, format: value => currency.format(value) },
+  { key: 'hourlyRate', label: 'Blended engineering rate', initial: 150, min: 50, max: 400, step: 10, format: value => `${currency.format(value)} / h` },
+];
+const initialInputs = Object.fromEntries(controls.map(control => [control.key, control.initial]));
+const highlights = [
+  ['Dual-pipeline shadow reconciliation', 'Runs alongside legacy pipelines and measures exact parity before cutover.'],
+  ['Mathematical consensus guard', 'Agent scores are clamped within ±2.5 of deterministic baselines, with fatal-flaw gates for PII and null rates.'],
+  ['Non-destructive remediation', 'Compensating adjustments, ontology mapping and durable quarantine with cryptographic audit chains.'],
+];
 
-  // Interactive ROI Calculator State matching Main-3.png defaults
-  const [monthlyVolume, setMonthlyVolume] = useState(750000);
-  const [errorRate, setErrorRate] = useState(1.2); // %
-  const [avgTxValue, setAvgTxValue] = useState(650); // $
-  const [devHourlyRate, setDevHourlyRate] = useState(150); // $/hr
-  const [copiedSeal, setCopiedSeal] = useState(false);
+function projectAnnualValue({ volume, anomalyRate, transactionValue, hourlyRate }) {
+  const annualAnomalies = volume * (anomalyRate / 100) * 12;
+  const risk = Math.round(annualAnomalies * transactionValue * riskRealizationRate);
+  const hours = Math.round(annualAnomalies * investigationHoursPerAnomaly);
+  const payroll = Math.round(hours * hourlyRate);
+  return { risk, hours, payroll, total: risk + payroll };
+}
+
+const referenceAnnualValue = projectAnnualValue(initialInputs).total;
+
+export default function ExecutiveRoiPage() {
+  const [metrics, setMetrics] = useState(null);
+  const [inputs, setInputs] = useState(initialInputs);
+  const [sealStatus, setSealStatus] = useState('');
 
   useEffect(() => {
-    const fetchMetrics = async () => {
-      setLoading(true);
-      try {
-        const data = await api.get('/executive/metrics');
-        setMetrics(data);
-      } catch (err) {
-        setMetrics({
-          financial_risk_prevented_usd: 1420850.0,
-          parity_percentage: 99.014,
-          engineering_hours_saved: 342,
-          devops_cost_saved_usd: 51300.0,
-          annual_projected_savings_usd: 14580000.0,
-          mean_time_to_detect_sec: 1.48,
-          mean_time_to_remediation_sec: 4.2,
-          cryptographic_merkle_seal: "7f8c28b991ae01bc49a37c92849e7b231908efc02941581ab2819fbc410291e",
-          timestamp: new Date().toISOString()
-        });
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchMetrics();
+    let current = true;
+    api.get('/executive/metrics')
+      .then(data => { if (current) setMetrics(data); })
+      .catch(() => {});
+    return () => { current = false; };
   }, []);
 
-  // Calculated values matching Main-3.png formula
-  const annualRiskMitigated = Math.round(monthlyVolume * (errorRate / 100) * avgTxValue * 1.8 * 12);
-  const annualDevHoursSaved = Math.round(monthlyVolume * (errorRate / 100) * 0.25 * 12);
-  const annualDevOpsSaved = Math.round(annualDevHoursSaved * devHourlyRate);
-  const totalAnnualValue = annualRiskMitigated + annualDevOpsSaved;
-  const paybackDays = 12;
+  const projection = projectAnnualValue(inputs);
+  const paybackDays = Math.ceil(referenceAnnualValue * referencePaybackDays / projection.total);
+  const modelTiles = [
+    ['Annual risk mitigated', currency.format(projection.risk), 'Inverted signs, null keys and calculation mismatches', 'text-emerald-800 dark:text-emerald-300'],
+    ['DevOps payroll saved', currency.format(projection.payroll), `${number.format(projection.hours)} investigation hours automated`, 'text-[#2D50F4] dark:text-blue-300'],
+    ['Time to payback', `${number.format(paybackDays)} days`, 'Estimated breakeven on deployment', 'text-amber-800 dark:text-amber-300'],
+    ['Total annual value', currency.format(projection.total), 'Balance sheet + engineering efficiency', 'text-[#D2FF38]'],
+  ];
+  const kpis = [
+    ['Balance sheet risk prevented', metrics?.financial_risk_prevented_usd == null ? '—' : currency.format(metrics.financial_risk_prevented_usd)],
+    ['DevOps hours saved', metrics?.engineering_hours_saved == null ? '—' : `${number.format(metrics.engineering_hours_saved)} h`, metrics?.devops_cost_saved_usd == null ? '' : `${currency.format(metrics.devops_cost_saved_usd)} direct payroll value`],
+    ['Reconciliation parity', metrics?.parity_percentage == null ? '—' : `${number.format(metrics.parity_percentage)}%`],
+    ['Incident MTTR', metrics?.mean_time_to_remediation_sec == null ? '—' : `${metrics.mean_time_to_remediation_sec} s`],
+  ];
 
-  const handleCopySeal = () => {
-    const seal = metrics?.cryptographic_merkle_seal || "7f8c28b991ae01bc49a37c92849e7b231908efc02941581ab2819fbc410291e";
-    navigator.clipboard?.writeText(seal);
-    setCopiedSeal(true);
-    setTimeout(() => setCopiedSeal(false), 2000);
-  };
-
-  const handlePrint = () => {
-    window.print();
-  };
+  async function copySeal() {
+    try {
+      await navigator.clipboard.writeText(metrics.cryptographic_merkle_seal);
+      setSealStatus('Seal copied');
+    } catch {
+      setSealStatus('Could not copy seal');
+    }
+  }
 
   return (
-    <DataXAppShell onSwitchToMarketing={onSwitchToMarketing}>
-      <main className="max-w-[1400px] mx-auto px-6 py-8 font-sans space-y-6">
-        {/* Header Block matching Main-3.png */}
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-[#2D55F5] border border-blue-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#2D55F5]" />
-              Board-ready dossier
-            </span>
-
-            <h1 className="text-3xl font-bold text-[#0A0F1F] tracking-tight">
-              Executive ROI & regulatory value
-            </h1>
-
-            <p className="text-sm text-[#5F6678] font-medium max-w-3xl">
-              Business outcomes certified by dual-pipeline shadow reconciliation, rule-based error gating and Merkle audit chains.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleCopySeal}
-              className="px-4 py-2 rounded-full border border-[#CDD2DE] bg-white hover:bg-[#F8FAFC] text-xs font-semibold text-[#0A0F1F] flex items-center gap-2 transition-all cursor-pointer shadow-2xs"
-            >
-              <Lock className="w-3.5 h-3.5 text-[#5F6678]" />
-              <span>{copiedSeal ? 'Seal copied' : 'Export cryptographic seal'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="px-5 py-2 rounded-full bg-[#2D55F5] hover:bg-blue-600 text-white text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer shadow-sm"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print / save PDF</span>
-            </button>
-          </div>
+    <section aria-labelledby="report-title" className="min-h-full bg-[#F3F4F8] text-[#0B1120] dark:bg-[#141416] dark:text-slate-100">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DFE3ED] bg-white px-4 py-6 sm:px-8 xl:pt-[68px]">
+        <div className="max-w-[690px]">
+          <h1 id="report-title" className="text-[34px] font-bold leading-tight tracking-tight">Executive ROI &amp; regulatory value</h1>
+          <p className="mt-2 text-sm text-[#434B60] dark:text-slate-300">Business outcomes from dual-pipeline shadow reconciliation, rule-based error gating and Merkle audit chains.</p>
         </div>
-
-        {/* Top Dark Metrics Banner matching Main-3.png */}
-        <div className="bg-[#0A0F1F] text-white rounded-[24px] p-8 shadow-xl">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08]">
-            {/* Metric 1 */}
-            <div className="space-y-1">
-              <span className="text-xs text-slate-400 font-medium block">
-                Balance sheet risk prevented
-              </span>
-              <div className="text-3xl lg:text-4xl font-extrabold text-[#D2FF38] tracking-tight font-mono">
-                $1,420,850
-              </div>
-              <span className="text-xs text-slate-400 font-medium block pt-1">
-                14 bad records intercepted
-              </span>
-            </div>
-
-            {/* Metric 2 */}
-            <div className="space-y-1 sm:pl-8 pt-4 sm:pt-0">
-              <span className="text-xs text-slate-400 font-medium block">
-                DevOps hours saved
-              </span>
-              <div className="text-3xl lg:text-4xl font-extrabold text-white tracking-tight font-mono">
-                342 h
-              </div>
-              <span className="text-xs text-slate-400 font-medium block pt-1">
-                $51,300 direct payroll value
-              </span>
-            </div>
-
-            {/* Metric 3 */}
-            <div className="space-y-1 sm:pl-8 pt-4 sm:pt-0">
-              <span className="text-xs text-slate-400 font-medium block">
-                Reconciliation parity
-              </span>
-              <div className="text-3xl lg:text-4xl font-extrabold text-white tracking-tight font-mono">
-                99.014%
-              </div>
-              <span className="text-xs text-slate-400 font-medium block pt-1">
-                1,406 of 1,420 matched
-              </span>
-            </div>
-
-            {/* Metric 4 */}
-            <div className="space-y-1 sm:pl-8 pt-4 sm:pt-0">
-              <span className="text-xs text-slate-400 font-medium block">
-                Incident MTTR
-              </span>
-              <div className="text-3xl lg:text-4xl font-extrabold text-white tracking-tight font-mono">
-                4.2 s
-              </div>
-              <span className="text-xs text-slate-400 font-medium block pt-1">
-                Down from 72 h manual triage
-              </span>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center gap-3 print:hidden">
+          <button type="button" onClick={copySeal} disabled={!metrics?.cryptographic_merkle_seal} className="inline-flex items-center gap-2 rounded-xl border border-[#CDD2DE] bg-white px-4 py-2.5 text-sm font-medium shadow-sm enabled:hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-[#1E1E24]">
+            <Lock size={16} /> <span aria-live="polite">{sealStatus || 'Export cryptographic seal'}</span>
+          </button>
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-[#2D50F4] px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700">
+            <FileText size={16} /> Print / save PDF
+          </button>
         </div>
-
-        {/* Middle Section: ROI & Payback Model matching Main-3.png */}
-        <div className="bg-white border border-[#E3E6EE] rounded-[24px] p-8 shadow-xs space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-bold text-[#0A0F1F]">
-                ROI & payback model
-              </h2>
-              <p className="text-xs text-[#5F6678] mt-1 font-medium">
-                Adjust operating parameters to project annual value for your lakehouse
-              </p>
+      </header>
+      <div className="space-y-6 px-4 py-7 sm:px-8">
+        <section aria-label="Executive metrics" className={`${gradient} grid gap-6 rounded-[24px] px-6 py-6 text-white sm:grid-cols-2 xl:grid-cols-4 xl:px-11`}>
+          {kpis.map(([label, value, detail], index) => (
+            <div key={label}>
+              <p className="text-xs text-[#A6AEC2]">{label}</p>
+              <p className={`mt-1 text-[34px] font-bold leading-tight tracking-tight ${index === 0 ? 'text-[#D2FF38]' : ''}`}>{value}</p>
+              {detail && <p className="mt-1.5 text-xs text-[#A6AEC2]">{detail}</p>}
             </div>
+          ))}
+        </section>
 
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              Projected 3-year ROI 30,275%
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Sliders Column */}
-            <div className="lg:col-span-6 space-y-5">
-              {/* Slider 1 */}
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[#0A0F1F]">Monthly transaction volume</span>
-                  <span className="font-mono font-semibold text-[#2D55F5]">
-                    {monthlyVolume.toLocaleString()} records
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="100000"
-                  max="5000000"
-                  step="50000"
-                  value={monthlyVolume}
-                  onChange={(e) => setMonthlyVolume(Number(e.target.value))}
-                  className="w-full accent-[#2D55F5] cursor-pointer"
-                />
-              </div>
-
-              {/* Slider 2 */}
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[#0A0F1F]">Legacy anomaly rate</span>
-                  <span className="font-mono font-semibold text-[#2D55F5]">
-                    {errorRate}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0.1"
-                  max="10.0"
-                  step="0.1"
-                  value={errorRate}
-                  onChange={(e) => setErrorRate(Number(e.target.value))}
-                  className="w-full accent-[#2D55F5] cursor-pointer"
-                />
-              </div>
-
-              {/* Slider 3 */}
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[#0A0F1F]">Average value per transaction</span>
-                  <span className="font-mono font-semibold text-[#2D55F5]">
-                    ${avgTxValue}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="50"
-                  max="5000"
-                  step="25"
-                  value={avgTxValue}
-                  onChange={(e) => setAvgTxValue(Number(e.target.value))}
-                  className="w-full accent-[#2D55F5] cursor-pointer"
-                />
-              </div>
-
-              {/* Slider 4 */}
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[#0A0F1F]">Blended engineering rate</span>
-                  <span className="font-mono font-semibold text-[#2D55F5]">
-                    ${devHourlyRate} / h
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="50"
-                  max="400"
-                  step="10"
-                  value={devHourlyRate}
-                  onChange={(e) => setDevHourlyRate(Number(e.target.value))}
-                  className="w-full accent-[#2D55F5] cursor-pointer"
-                />
-              </div>
+        <section className={panel}>
+          <h2 className="text-lg font-semibold">ROI &amp; payback model</h2>
+          <p className="mt-0.5 text-xs text-[#5F6678]">Adjust operating parameters to project annual value for your lakehouse</p>
+          <div className="mt-4 grid items-start gap-5 lg:grid-cols-[3fr_2fr]">
+            <div className="space-y-4 rounded-2xl bg-[#F6F7F9] p-[18px] dark:bg-[#262A40]">
+              {controls.map(({ key, label, min, max, step, format }) => {
+                const fill = (inputs[key] - min) / (max - min) * 100;
+                return (
+                  <label key={key} className="block">
+                    <span className="flex flex-wrap items-center justify-between gap-1 text-sm">
+                      <span>{label}</span><span className="text-xs font-medium text-[#2D50F4] dark:text-blue-300">{format(inputs[key])}</span>
+                    </span>
+                    <input
+                      type="range" min={min} max={max} step={step} value={inputs[key]}
+                      aria-label={label} aria-valuetext={format(inputs[key])}
+                      onChange={event => setInputs(previous => ({ ...previous, [key]: Number(event.target.value) }))}
+                      className="mt-2 block h-2 w-full cursor-pointer appearance-none rounded-full focus-visible:ring-2 focus-visible:ring-[#2D50F4] focus-visible:ring-offset-4 [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[#2D50F4] [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[#2D50F4]"
+                      style={{ background: `linear-gradient(to right, #2D50F4 ${fill}%, #EAEDF3 ${fill}%)` }}
+                    />
+                  </label>
+                );
+              })}
             </div>
-
-            {/* Outcome 4-Card Grid (Matching Main-3.png) */}
-            <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Card 1: Annual risk mitigated */}
-              <div className="border border-[#E2E8F0] rounded-2xl p-5 bg-white space-y-1">
-                <span className="text-xs text-[#5F6678] font-medium block">
-                  Annual risk mitigated
-                </span>
-                <div className="text-2xl font-extrabold text-[#027A48] font-mono tracking-tight">
-                  ${annualRiskMitigated.toLocaleString()}
-                </div>
-                <span className="text-[11px] text-[#5F6678] block pt-1">
-                  Inverted signs, null keys and calculation mismatches
-                </span>
-              </div>
-
-              {/* Card 2: DevOps payroll saved */}
-              <div className="border border-[#E2E8F0] rounded-2xl p-5 bg-white space-y-1">
-                <span className="text-xs text-[#5F6678] font-medium block">
-                  DevOps payroll saved
-                </span>
-                <div className="text-2xl font-extrabold text-[#2D55F5] font-mono tracking-tight">
-                  ${annualDevOpsSaved.toLocaleString()}
-                </div>
-                <span className="text-[11px] text-[#5F6678] block pt-1">
-                  {annualDevHoursSaved.toLocaleString()} investigation hours automated
-                </span>
-              </div>
-
-              {/* Card 3: Time to payback */}
-              <div className="border border-[#E2E8F0] rounded-2xl p-5 bg-white space-y-1">
-                <span className="text-xs text-[#5F6678] font-medium block">
-                  Time to payback
-                </span>
-                <div className="text-2xl font-extrabold text-[#B54708] font-mono tracking-tight">
-                  {paybackDays} days
-                </div>
-                <span className="text-[11px] text-[#5F6678] block pt-1">
-                  Breakeven on deployment
-                </span>
-              </div>
-
-              {/* Card 4: Total annual value (Dark Card matching Main-3.png) */}
-              <div className="bg-[#0A0F1F] text-white rounded-2xl p-5 space-y-1 shadow-md">
-                <span className="text-xs text-slate-400 font-medium block">
-                  Total annual value
-                </span>
-                <div className="text-2xl font-extrabold text-[#D2FF38] font-mono tracking-tight">
-                  ${totalAnnualValue.toLocaleString()}
-                </div>
-                <span className="text-[11px] text-slate-400 block pt-1">
-                  Balance sheet + engineering efficiency
-                </span>
-              </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {modelTiles.map(([label, value, detail, color], index) => {
+                const featured = index === 3;
+                return (
+                  <div key={label} className={`rounded-2xl p-[18px] ${featured ? gradient : 'border border-[#DFE3ED] bg-white shadow-sm dark:border-white/10'}`}>
+                    <p className={`text-sm ${featured ? 'text-[#A6AEC2]' : 'text-[#434B60] dark:text-slate-300'}`}>{label}</p>
+                    <p className={`mt-1 break-words text-[28px] font-semibold leading-tight tracking-tight ${color}`}>{value}</p>
+                    <p className={`mt-2 text-xs ${featured ? 'text-[#A6AEC2]' : 'text-[#5F6678]'}`}>{detail}</p>
+                  </div>
+                );
+              })}
             </div>
           </div>
-        </div>
+        </section>
 
-        {/* Third Section: 4 Compliance Cards matching Main-3.png */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: SOX 404 */}
-          <div className="bg-white border border-[#E3E6EE] rounded-2xl p-5 flex flex-col justify-between space-y-3 shadow-xs">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="font-bold text-[#0A0F1F] text-sm">SOX 404</span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  Compliant
-                </span>
+        {!!metrics?.regulatory_certifications?.length && (
+          <section aria-label="Regulatory controls" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {metrics.regulatory_certifications.map(({ framework, status, controls: description }) => (
+              <article key={framework} className={panel}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-semibold">{framework}</h2>
+                  {status && <span className={`rounded-full px-2 py-1 text-xs capitalize ${status === 'COMPLIANT' ? 'bg-[#E3F4ED] text-emerald-800' : 'bg-[#EAEDF3] text-[#434B60]'}`}>{status.toLowerCase()}</span>}
+                </div>
+                <p className="mt-2 text-sm text-[#434B60] dark:text-slate-300">{description}</p>
+              </article>
+            ))}
+          </section>
+        )}
+
+        <section className={panel}>
+          <h2 className="text-lg font-semibold">Why CDOs choose DataX over legacy alternatives</h2>
+          <div className="mt-4 grid gap-4 md:grid-cols-3">
+            {highlights.map(([label, detail]) => (
+              <div key={label}>
+                <h3 className="text-sm font-medium text-[#2D50F4] dark:text-blue-300">{label}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#434B60] dark:text-slate-300">{detail}</p>
               </div>
-              <p className="text-xs text-[#5F6678] font-medium">
-                Automated GL balancing & rule gating
-              </p>
-            </div>
-            <div className="pt-2 border-t border-[#F1F3F7] flex items-center justify-between text-xs">
-              <span className="text-[#5F6678]">Audit assurance</span>
-              <span className="font-semibold text-[#0A0F1F]">100% deterministic</span>
-            </div>
+            ))}
           </div>
-
-          {/* Card 2: BCBS 239 */}
-          <div className="bg-white border border-[#E3E6EE] rounded-2xl p-5 flex flex-col justify-between space-y-3 shadow-xs">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="font-bold text-[#0A0F1F] text-sm">BCBS 239</span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  Compliant
-                </span>
-              </div>
-              <p className="text-xs text-[#5F6678] font-medium">
-                Merkle DAG lineage & idempotency
-              </p>
-            </div>
-            <div className="pt-2 border-t border-[#F1F3F7] flex items-center justify-between text-xs">
-              <span className="text-[#5F6678]">Audit assurance</span>
-              <span className="font-semibold text-[#0A0F1F]">100% deterministic</span>
-            </div>
-          </div>
-
-          {/* Card 3: GDPR Art 25 */}
-          <div className="bg-white border border-[#E3E6EE] rounded-2xl p-5 flex flex-col justify-between space-y-3 shadow-xs">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="font-bold text-[#0A0F1F] text-sm">GDPR Art 25</span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  Compliant
-                </span>
-              </div>
-              <p className="text-xs text-[#5F6678] font-medium">
-                PII obfuscation & quarantine redaction
-              </p>
-            </div>
-            <div className="pt-2 border-t border-[#F1F3F7] flex items-center justify-between text-xs">
-              <span className="text-[#5F6678]">Audit assurance</span>
-              <span className="font-semibold text-[#0A0F1F]">100% deterministic</span>
-            </div>
-          </div>
-
-          {/* Card 4: HIPAA Safe Harbor */}
-          <div className="bg-white border border-[#E3E6EE] rounded-2xl p-5 flex flex-col justify-between space-y-3 shadow-xs">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="font-bold text-[#0A0F1F] text-sm">HIPAA Safe Harbor</span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  Compliant
-                </span>
-              </div>
-              <p className="text-xs text-[#5F6678] font-medium">
-                18 direct-identifier sanitizer
-              </p>
-            </div>
-            <div className="pt-2 border-t border-[#F1F3F7] flex items-center justify-between text-xs">
-              <span className="text-[#5F6678]">Audit assurance</span>
-              <span className="font-semibold text-[#0A0F1F]">100% deterministic</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Section: Why CDOs choose DataX over legacy alternatives */}
-        <div className="bg-white border border-[#E3E6EE] rounded-[24px] p-8 shadow-xs space-y-6">
-          <h2 className="text-base font-bold text-[#0A0F1F]">
-            Why CDOs choose DataX over legacy alternatives
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {/* Col 01 */}
-            <div className="space-y-2">
-              <span className="text-xs font-mono font-bold text-[#2D55F5] block">
-                01
-              </span>
-              <h3 className="text-sm font-bold text-[#0A0F1F]">
-                Dual-pipeline shadow reconciliation
-              </h3>
-              <p className="text-xs text-[#5F6678] leading-relaxed font-medium">
-                Runs alongside legacy pipelines and measures exact parity before cutover, instead of observing after the fact.
-              </p>
-            </div>
-
-            {/* Col 02 */}
-            <div className="space-y-2">
-              <span className="text-xs font-mono font-bold text-[#2D55F5] block">
-                02
-              </span>
-              <h3 className="text-sm font-bold text-[#0A0F1F]">
-                Mathematical consensus guard
-              </h3>
-              <p className="text-xs text-[#5F6678] leading-relaxed font-medium">
-                Agent scores are clamped within ±2.5 of deterministic baselines, with fatal-flaw gates for PII and null rates.
-              </p>
-            </div>
-
-            {/* Col 03 */}
-            <div className="space-y-2">
-              <span className="text-xs font-mono font-bold text-[#2D55F5] block">
-                03
-              </span>
-              <h3 className="text-sm font-bold text-[#0A0F1F]">
-                Non-destructive remediation
-              </h3>
-              <p className="text-xs text-[#5F6678] leading-relaxed font-medium">
-                Compensating adjustments, ontology mapping and durable quarantine with cryptographic audit chains.
-              </p>
-            </div>
-          </div>
-        </div>
-      </main>
-    </DataXAppShell>
+        </section>
+      </div>
+    </section>
   );
 }

@@ -74,6 +74,8 @@ export const resolveEngineKey = (dbType = '') => {
   return 'postgres';
 };
 
+export const connectionTargetTypes = new Set(['target', 'bigquery', 'pinecone']);
+
 export const sanitizeNode = (n) => {
   if (!n) return n;
   const node = { ...n };

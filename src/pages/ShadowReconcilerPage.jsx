@@ -1,7 +1,5 @@
 import React, { useState } from 'react';
-import DataXAppShell from '../components/common/DataXAppShell';
 import { useNavigation } from '../context/NavigationContext';
-import { useRuleEngine } from '../context/RuleEngineContext';
 import {
   Activity,
   AlertTriangle,
@@ -58,9 +56,8 @@ const PREVENTED_DIRTY_RECORDS = [
   }
 ];
 
-export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
+export default function ShadowReconcilerPage() {
   const { navigateTo } = useNavigation();
-  const { activeThread } = useRuleEngine();
   const [activeTab, setActiveTab] = useState('telemetry'); // 'telemetry' | 'dirty' | 'consensus'
   const [isRunningComparison, setIsRunningComparison] = useState(false);
   const [copiedHash, setCopiedHash] = useState(false);
@@ -108,8 +105,7 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
   };
 
   return (
-    <DataXAppShell onSwitchToMarketing={onSwitchToMarketing}>
-      <main className="max-w-[1360px] mx-auto px-6 py-6 space-y-6 font-sans">
+    <section className="min-h-[var(--studio-content-height)] w-full bg-[#F3F4F8] font-sans">
         {/* Toast Alert */}
         {toastNotice && (
           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs font-semibold text-emerald-900 flex items-center justify-between shadow-xs animate-in fade-in slide-in-from-top-2">
@@ -127,21 +123,20 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
         )}
 
         {/* Top Header Row matching Main-2.png */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-8 py-6">
           <div>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold border border-emerald-200 mb-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               Certified · BATCH-SAP-BW-2026-Q3-0842
             </div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-3xl sm:text-[34px] font-bold text-[#0A0F1F] tracking-tight">
               Shadow parity certification
             </h1>
-            <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+            <p className="text-sm text-[#474E61] mt-2 max-w-3xl">
               Run legacy ETL extracts and DataX side by side. Certify equivalence and catch the corrupt records the legacy pipeline let through before you cut over to S/4HANA.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <button
               onClick={handleExportProof}
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
@@ -159,7 +154,8 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
               <span>{isRunningComparison ? 'Comparing...' : 'Run shadow comparison'}</span>
             </button>
           </div>
-        </div>
+        </header>
+        <div className="px-4 py-7 sm:px-8 space-y-6">
 
         {/* 4 Metric Cards Row matching Main-2.png */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -200,11 +196,12 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
         </div>
 
         {/* 3 Horizontal Tabs Row matching Main-2, Main-3, Main-4 */}
-        <div className="flex items-center gap-6 border-b border-slate-200 text-xs font-semibold -mt-2">
+        <div className="flex items-center gap-6 overflow-x-auto whitespace-nowrap border-b border-slate-200 text-sm font-medium">
           <button
             type="button"
+            aria-pressed={activeTab === 'telemetry'}
             onClick={() => setActiveTab('telemetry')}
-            className={`flex items-center gap-2 pb-3 transition-colors cursor-pointer ${
+            className={`flex items-center gap-2 pb-3 shrink-0 transition-colors cursor-pointer ${
               activeTab === 'telemetry'
                 ? 'border-b-2 border-blue-600 text-blue-600'
                 : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent'
@@ -216,8 +213,9 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
 
           <button
             type="button"
+            aria-pressed={activeTab === 'dirty'}
             onClick={() => setActiveTab('dirty')}
-            className={`flex items-center gap-2 pb-3 transition-colors cursor-pointer ${
+            className={`flex items-center gap-2 pb-3 shrink-0 transition-colors cursor-pointer ${
               activeTab === 'dirty'
                 ? 'border-b-2 border-blue-600 text-blue-600'
                 : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent'
@@ -234,8 +232,9 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
 
           <button
             type="button"
+            aria-pressed={activeTab === 'consensus'}
             onClick={() => setActiveTab('consensus')}
-            className={`flex items-center gap-2 pb-3 transition-colors cursor-pointer ${
+            className={`flex items-center gap-2 pb-3 shrink-0 transition-colors cursor-pointer ${
               activeTab === 'consensus'
                 ? 'border-b-2 border-blue-600 text-blue-600'
                 : 'text-slate-500 hover:text-slate-800 border-b-2 border-transparent'
@@ -258,7 +257,6 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
                       Legacy ETL script · Python / Informatica
                     </h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
                       4 m 12 s latency
                     </span>
                   </div>
@@ -292,7 +290,6 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
                       DataX clean core pipeline
                     </h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                       2.82 s latency
                     </span>
                   </div>
@@ -329,7 +326,7 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
 
         {/* TAB 2: PREVENTED DIRTY RECORDS matching Main-3.png */}
         {activeTab === 'dirty' && (
-          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs space-y-4 p-5">
+          <div className="min-w-0 space-y-6">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
                 Dirty records stopped before the target
@@ -339,17 +336,17 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
               </p>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+              <table className="w-full min-w-[760px] text-left text-[13px] [&_td]:px-3.5 [&_th]:px-3.5">
                 <thead>
-                  <tr className="border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    <th className="pb-3 font-semibold">Primary Key</th>
-                    <th className="pb-3 font-semibold">Violation Caught by DataX</th>
-                    <th className="pb-3 font-semibold">Vendor</th>
-                    <th className="pb-3 font-semibold">Qty</th>
-                    <th className="pb-3 font-semibold">Total</th>
-                    <th className="pb-3 font-semibold">Plant</th>
-                    <th className="pb-3 text-right font-semibold">Action</th>
+                  <tr className="border-b border-slate-200 bg-[#EBEFFF] text-xs text-slate-900 uppercase">
+                    <th className="py-3 font-medium">Primary Key</th>
+                    <th className="py-3 font-medium">Violation Caught by DataX</th>
+                    <th className="py-3 font-medium">Vendor</th>
+                    <th className="py-3 font-medium">Qty</th>
+                    <th className="py-3 font-medium">Total</th>
+                    <th className="py-3 font-medium">Plant</th>
+                    <th className="py-3 text-right"><span className="sr-only">Action</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -358,7 +355,7 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
                       <td className="py-3.5 font-mono text-[11px] font-medium text-slate-900">
                         {row.primaryKey}
                       </td>
-                      <td className="py-3.5 max-w-md pr-4 text-slate-600">
+                      <td className="py-3.5 pr-4 text-slate-600">
                         {row.violation}
                       </td>
                       <td className={`py-3.5 font-mono text-[11px] ${row.vendorColor || 'text-slate-800'}`}>
@@ -375,8 +372,8 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
                       </td>
                       <td className="py-3.5 text-right">
                         <button
-                          onClick={() => { window.location.hash = '#quarantine'; }}
-                          className="text-xs font-semibold text-slate-700 hover:text-blue-600 flex items-center gap-1 ml-auto cursor-pointer"
+                          onClick={() => navigateTo(`quarantine?record=${encodeURIComponent(row.primaryKey)}`)}
+                          className="text-xs font-semibold whitespace-nowrap text-[#2D55F5] hover:text-blue-800 flex items-center gap-1 ml-auto cursor-pointer"
                         >
                           <span>Review in DLQ</span>
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -404,7 +401,6 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
               </div>
 
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                 Anchoring active · ±2.5 band
               </span>
             </div>
@@ -456,7 +452,7 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
                     Layer 3 · Consensus Verdict
                   </span>
-                  <div className="text-3xl font-bold text-[#76EF98] mt-1">
+                  <div className="text-3xl font-bold text-[#C9FB34] mt-1">
                     8.95 <span className="text-sm font-normal text-slate-400">/ 10</span>
                   </div>
                 </div>
@@ -472,7 +468,7 @@ export default function ShadowReconcilerPage({ onSwitchToMarketing }) {
             </div>
           </div>
         )}
-      </main>
-    </DataXAppShell>
+        </div>
+    </section>
   );
 }

@@ -16,7 +16,7 @@ const routes = [
   { label: 'Audit Ledger', section: 'audit', screens: ['audit', 'audit-trail', 'audit-logs', 'lineage'] },
   { label: 'Shadow Parity', section: 'shadow', screens: ['shadow', 'shadow-mode', 'shadow-reconciler', 'parity'] },
   { label: 'Executive ROI', section: 'roi', screens: ['roi', 'executive-roi', 'roi-dossier', 'dossier'] },
-  { label: 'Settings & RBAC', section: 'settings', screens: ['settings', 'configuration', 'admin'] },
+  { label: 'Settings & RBAC', section: 'settings', showCreate: true, screens: ['settings', 'configuration', 'admin'] },
   { label: 'Help Center', section: 'help', screens: ['help', 'docs', 'knowledge-base', 'support'] },
   { label: 'Run Telemetry', section: 'history', screens: ['history', 'runs'] },
   { label: 'AI Firewall', section: 'ai-firewall', showCreate: true, screens: ['ai-firewall', 'firewall', 'rag-firewall', 'agent-guard'] },

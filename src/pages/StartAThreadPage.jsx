@@ -160,7 +160,6 @@ export default function StartAThreadPage({ onSwitchToMarketing } = {}) {
             <div className="flex items-center gap-2">
               <span className="text-sm font-bold text-[#0A0F1F] dark:text-white">New workflow</span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EDEFF5] dark:bg-white/[0.08] text-[#5F6678] dark:text-slate-300 text-xs font-semibold">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#8E95A9]" />
                 Draft
               </span>
             </div>

@@ -787,7 +787,6 @@ def sanitize_before_embedding(chunks):
     if (verdict === 'HOLD_FOR_HITL') {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF4E3] border border-[#F7D9AE] text-[#A35600]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#A35600]" />
           Hold for review
         </span>
       );
@@ -795,7 +794,6 @@ def sanitize_before_embedding(chunks):
     if (verdict === 'BLOCK_CRITICAL' || verdict === 'REJECTED_BY_HUMAN') {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FDEDEB] border border-[#F5C7C2] text-[#C2362F]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#C2362F]" />
           Blocked
         </span>
       );
@@ -803,14 +801,12 @@ def sanitize_before_embedding(chunks):
     if (verdict === 'ALLOW_REDACTED') {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#ECF0FF] border border-[#C9D5FF] text-[#2D55F5]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#2D55F5]" />
           Allow redacted
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E7F6EE] border border-[#BCE4D0] text-[#127A52]">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#127A52]" />
         Allowed
       </span>
     );

@@ -155,11 +155,7 @@ function DataXMasterLayout({ children, showContextBar = false, onSwitchToMarketi
   const studioRoute = getStudioRoute(currentScreen);
   const isNavActive = screen => studioRoute.section === screen || (screen === 'mapping-studio' && ['mapping-studio', 'schema-studio', 'migration-studio', 'fmd', 'fmd-mapping'].includes(studioRoute.section));
   const isCanvasScreen = studioRoute.usesCanvas;
-  const showNewWorkflow = studioRoute.showCreate || isCanvasScreen;
-
-  const getBreadcrumbLabel = () => {
-    return studioRoute.label;
-  };
+  const showNewWorkflow = studioRoute.showCreate || isCanvasScreen || ['connections', 'templates', 'quarantine', 'shadow', 'history', 'audit', 'roi'].includes(studioRoute.section);
 
   // Show active pipeline context bar automatically on studio/operation screens
   const shouldShowPipelinePicker = showContextBar || isCanvasScreen || ['quarantine', 'shadow', 'audit', 'history'].includes(studioRoute.section) || currentScreen === 'live-auto-fix';
@@ -222,7 +218,7 @@ function DataXMasterLayout({ children, showContextBar = false, onSwitchToMarketi
       {/* 2. Full-Width Main Content Viewport */}
       <div className="min-h-screen flex flex-col relative z-10 w-full [--studio-breadcrumb-height:3.5rem] [--studio-content-height:calc(100dvh_-_3.5rem_-_var(--studio-breadcrumb-height))]">
         {/* Top Navigation Header matching Screenshot */}
-        <header className="sticky top-0 z-30 w-full h-14 bg-white dark:bg-[#18181C] border-b border-[#E3E6EE] dark:border-white/[0.08] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 transition-colors shrink-0">
+        <header className="sticky top-0 z-30 w-full h-14 bg-white dark:bg-[#18181C] border-b border-[#E3E6EE] dark:border-white/[0.08] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 transition-colors shrink-0">
           {/* Left: Brand Logo & Segmented 4-Tab Navigation */}
           <div className="flex items-center gap-4 min-w-0">
             <button
@@ -292,7 +288,7 @@ function DataXMasterLayout({ children, showContextBar = false, onSwitchToMarketi
 
             {/* Active Pipeline Quick Selector Dropdown */}
             {shouldShowPipelinePicker && (
-              <div className="hidden lg:flex items-center pl-2 min-w-0" ref={threadPickerRef}>
+              <div className={`${isCanvasScreen ? 'lg:flex' : 'xl:flex'} hidden items-center pl-2 min-w-0`} ref={threadPickerRef}>
                 <div className="relative">
                   <button
                     type="button"
@@ -339,8 +335,8 @@ function DataXMasterLayout({ children, showContextBar = false, onSwitchToMarketi
           {/* Right: Search Bar, Navigate Dropdown, Help, Notification Bell, User Avatar */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             {/* Search Input Bar */}
-            <div className={isCanvasScreen ? 'hidden lg:block lg:w-44 xl:w-64' : 'w-56 sm:w-64 lg:w-72'}>
-              <HeaderSearchBar placeholder={isCanvasScreen ? 'Search workflows, rules...' : 'Search workflows, tables...'} />
+            <div className="hidden lg:block lg:w-44 xl:w-64">
+              <HeaderSearchBar placeholder={isCanvasScreen ? 'Search workflows, rules...' : 'Search threads, tables...'} />
             </div>
 
             {/* Navigation & Filter Dropdown Trigger Button */}

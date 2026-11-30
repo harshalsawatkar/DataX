@@ -146,7 +146,6 @@ export default function GeneratedRulesList({
                 )}
                 {rule.severity === 'Critical' ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 text-[10px] font-semibold shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
                     Critical
                   </span>
                 ) : (

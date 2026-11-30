@@ -908,8 +908,8 @@ export function RuleEngineProvider({ children }) {
     ruleOutcomes: []
   });
 
-  // Run History Logs (Multi-Tenant LocalStorage Scoped)
-  const [runHistory, setRunHistory] = useState(() => {
+  const runHistoryScope = `${tenantId}:${userId}`;
+  const cachedRuns = useMemo(() => {
     try {
       if (user?.id) {
         const stored = localStorage.getItem(`datax_run_history_${user.id}`);
@@ -922,35 +922,42 @@ export function RuleEngineProvider({ children }) {
       console.warn('Could not read user run history:', e);
     }
     return [];
-  });
-
-  // Sync run history on user switch
-  useEffect(() => {
-    if (!user?.id) return;
-    try {
-      const stored = localStorage.getItem(`datax_run_history_${user.id}`);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setRunHistory(parsed);
-        }
-      }
-    } catch (e) {
-      console.warn('Failed reading run history for user:', user.id, e);
-    }
   }, [user?.id]);
+  const [serverRunHistory, setServerRunHistory] = useState(null);
+  const [pendingRuns, setPendingRuns] = useState(null);
+  const [runHistoryStatus, setRunHistoryStatus] = useState(null);
+  const historyRequest = useRef(0);
+  const activeScope = useRef(runHistoryScope);
+  useEffect(() => {
+    activeScope.current = runHistoryScope;
+    return () => { activeScope.current = null; };
+  }, [runHistoryScope]);
+
+  const storedRuns = serverRunHistory?.scope === runHistoryScope ? serverRunHistory.runs : cachedRuns;
+  const pending = pendingRuns?.scope === runHistoryScope ? pendingRuns.runs : [];
+  const recordedIds = new Set(storedRuns.map(run => run.id));
+  const runHistory = [...pending.filter(run => !recordedIds.has(run.id)), ...storedRuns];
+
+  const recordCompletedRun = useCallback(run => {
+    if (!run?.id || activeScope.current !== runHistoryScope) return;
+    setPendingRuns(previous => {
+      const runs = previous?.scope === runHistoryScope ? previous.runs : [];
+      return { scope: runHistoryScope, runs: [run, ...runs.filter(item => item.id !== run.id)].slice(0, 100) };
+    });
+  }, [runHistoryScope]);
 
   // Sync with Server Threads and Runs APIs
   const fetchServerThreads = useCallback(async () => {
     try {
       const data = await api.get('/threads', { tenantId });
+      if (activeScope.current !== runHistoryScope) return;
       const serverThreads = data?.threads || data || [];
       if (Array.isArray(serverThreads) && serverThreads.length > 0) {
         setThreads(prev => {
           return prev.map(pt => {
-            const match = serverThreads.find(st => 
-              st.id === pt.id || st.domainPackId === pt.id || st.domainPackId === pt.domainPackId || st.id === `thread_${pt.id}` || st.id?.replace('thread_', '') === pt.id?.replace('thread_', '')
-            );
+            const match = serverThreads.find(st => st.id === pt.id)
+              || serverThreads.find(st => st.id && pt.id && st.id.replace(/^thread_/, '') === pt.id.replace(/^thread_/, ''))
+              || serverThreads.find(st => st.domainPackId && st.domainPackId === pt.id);
             if (match) {
               return {
                 ...pt,
@@ -970,18 +977,28 @@ export function RuleEngineProvider({ children }) {
     } catch (err) {
       console.warn('Could not fetch server threads:', err.message);
     }
-  }, [tenantId]);
+  }, [tenantId, runHistoryScope]);
 
   const fetchServerRuns = useCallback(async () => {
+    if (activeScope.current !== runHistoryScope) return;
+    const requestId = ++historyRequest.current;
+    setRunHistoryStatus({ scope: runHistoryScope, value: 'loading' });
     try {
-      const data = await api.get('/runs', { tenantId });
-      if (data && Array.isArray(data.runs)) {
-        setRunHistory(data.runs);
-      }
+      const data = await api.get('/runs', { tenantId, cache: 'no-store' });
+      if (requestId !== historyRequest.current || activeScope.current !== runHistoryScope) return;
+      if (!Array.isArray(data?.runs)) throw new Error('Unexpected run history response');
+      const ids = new Set(data.runs.map(run => run.id));
+      setServerRunHistory({ scope: runHistoryScope, runs: data.runs });
+      setPendingRuns(previous => previous?.scope === runHistoryScope
+        ? { scope: runHistoryScope, runs: previous.runs.filter(run => !ids.has(run.id)) }
+        : previous);
+      setRunHistoryStatus({ scope: runHistoryScope, value: 'ready' });
     } catch (err) {
+      if (requestId !== historyRequest.current || activeScope.current !== runHistoryScope) return;
+      setRunHistoryStatus({ scope: runHistoryScope, value: 'error' });
       console.warn('Could not fetch server runs:', err.message);
     }
-  }, [tenantId]);
+  }, [tenantId, runHistoryScope]);
 
   useEffect(() => {
     fetchServerThreads();
@@ -1528,6 +1545,7 @@ export function RuleEngineProvider({ children }) {
     const payload = {
       pipelineName: activeThread?.name || 'DataX CleanFlow Pipeline',
       threadId: activeThread?.id || activeThread?.threadId || undefined,
+      executionId: globalThis.crypto?.randomUUID?.(),
       dryRun: true,
       autoFixEnabled,
       source: {
@@ -1619,6 +1637,21 @@ export function RuleEngineProvider({ children }) {
           setDryRunResult({ ...outcome, threadId: activeThread?.id });
           setPipelineStatus('COMPLETED');
 
+          recordCompletedRun(data.run ?? {
+            id: data.runId,
+            threadId: payload.threadId,
+            thread: payload.pipelineName,
+            rows: totalCount,
+            clean: valid,
+            autoFixed: fixed,
+            quarantined,
+            health: passRate,
+            duration: data.elapsedMs == null ? undefined : outcome.duration,
+            status: 'Completed',
+            isDryRun: true,
+            timestampIso: new Date().toISOString()
+          });
+
           // Sync runs and thread state with server
           fetchServerRuns();
           fetchServerThreads();
@@ -1682,7 +1715,7 @@ export function RuleEngineProvider({ children }) {
     }));
     setPipelineStatus('COMPLETED');
     return result;
-  }, [sourceConfig, targetConfig, activeRules, autoFixEnabled, dynamicHealthScore, sampleData, userId, userEmail, tenantId, activeThread, workflowNodes, workflowEdges, fetchServerRuns, fetchServerThreads]);
+  }, [sourceConfig, targetConfig, activeRules, autoFixEnabled, dynamicHealthScore, sampleData, userId, userEmail, tenantId, activeThread, workflowNodes, workflowEdges, recordCompletedRun, fetchServerRuns, fetchServerThreads]);
 
   // Action: Ingest user-uploaded dataset (CSV/Excel/JSON)
   const setUploadedDataset = useCallback((records, fileName, columns) => {
@@ -1718,6 +1751,7 @@ export function RuleEngineProvider({ children }) {
       const payload = {
         pipelineName: activeThread?.name || 'DataX Live Pipeline',
         threadId: activeThread?.id || activeThread?.threadId || (activeThread?.domainPackId ? `thread_${activeThread.domainPackId}` : 'thread_sap_s4hana'),
+        executionId: globalThis.crypto?.randomUUID?.(),
         dryRun: false,
         autoFixEnabled,
         source: {
@@ -1757,7 +1791,7 @@ export function RuleEngineProvider({ children }) {
         }
       });
 
-      if (data) {
+      if (data && data.status !== 'IN_PROGRESS') {
         const totalCount = data.summary?.sourceExtracted ?? data.summary?.totalChecked ?? data.summary?.total_records ?? data.counts?.totalChecked ?? 0;
         const valid = data.summary?.compliantValid ?? data.summary?.cleanCount ?? data.summary?.valid_records_count ?? data.counts?.valid ?? 0;
         const fixed = data.summary?.autoFixedCount ?? data.summary?.remediated_count ?? data.counts?.autofixed ?? 0;
@@ -1769,6 +1803,7 @@ export function RuleEngineProvider({ children }) {
 
         const realRun = {
           id: data.runId || `RUN-${Date.now().toString().slice(-5)}`,
+          threadId: payload.threadId,
           thread: activeThread?.name || 'SAP Clean Core Modernizer',
           dataset: sourceConfig.fileName || sourceConfig.table || '0PUR_C01',
           rows: totalCount,
@@ -1791,12 +1826,13 @@ export function RuleEngineProvider({ children }) {
           sampleQuarantinedRecords: data.sampleQuarantinedRecords || [],
           traceLogs: data.traceLogs || [],
           status: 'Clean Core Posted',
+          isDryRun: false,
           variant: passRate >= 90 ? 'success' : 'volt',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           timestampIso: new Date().toISOString()
         };
 
-        setRunHistory(prev => [realRun, ...(prev || [])]);
+        if (data.run || data.runId) recordCompletedRun(data.run ?? realRun);
         setPipelineStatus('COMPLETED');
 
         // Refresh threads and runs from backend so dashboard updates immediately
@@ -1876,6 +1912,8 @@ export function RuleEngineProvider({ children }) {
     executeLiveRun,
     dryRunResult,
     runHistory,
+    refreshRunHistory: fetchServerRuns,
+    runHistoryStatus: runHistoryStatus?.scope === runHistoryScope ? runHistoryStatus.value : 'loading',
 
     // Legacy PoC compatibility
     pipelineStatus,

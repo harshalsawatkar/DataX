@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Dict, Any, List, Optional
 import time
 import hashlib
+import uuid
 
 import shutil
 from pydantic import BaseModel
@@ -1370,8 +1371,9 @@ def get_request_tenant_id(request: Request) -> str:
 
 
 @app.get("/runs")
-def api_get_runs(request: Request):
+def api_get_runs(request: Request, response: Response):
     tid = get_request_tenant_id(request)
+    response.headers["Cache-Control"] = "no-store"
     return {"success": True, "runs": load_runs(tid)}
 
 
@@ -1462,7 +1464,8 @@ def api_get_thread_audit_logs(thread_id: str, request: Request):
     tid = get_request_tenant_id(request)
     logs = load_audit_logs(tid)
     thread_runs = logs.get(thread_id, [])
-    if not thread_runs:
+    is_sample = not thread_runs
+    if is_sample:
         thread_runs = [
             {
                 "runId": f"run_{thread_id}_prev",
@@ -1481,7 +1484,7 @@ def api_get_thread_audit_logs(thread_id: str, request: Request):
                 "summary": "Processed 20 records: 7 clean direct commits, 6 self-healed via auto-fix, 7 isolated in quarantine."
             }
         ]
-    return {"threadId": thread_id, "auditLogs": thread_runs, "count": len(thread_runs)}
+    return {"threadId": thread_id, "auditLogs": thread_runs, "count": len(thread_runs), "isSample": is_sample}
 
 
 def _format_quarantine_record(r: Dict[str, Any]) -> Dict[str, Any]:
@@ -1646,16 +1649,17 @@ def api_sample_table_data(req: SampleDataRequest):
 # Pipeline Execution Engine (Orchestrated in pipeline.py)
 # -----------------------------------------------------------------------------
 @app.post("/pipeline/execute")
-def execute_pipeline(req: PipelineExecutionRequest, user: Dict[str, Any] = Depends(require_roles(["Admin", "Data Steward", "Operator", "data_engineer"]))):
+def execute_pipeline(req: PipelineExecutionRequest, request: Request, user: Dict[str, Any] = Depends(require_roles(["Admin", "Data Steward", "Operator", "data_engineer"]))):
     from orchestrator import orchestrator, ConcurrencyViolationError
     pipeline_id = req.threadId or req.pipelineName
+    tenant_id = get_request_tenant_id(request)
     try:
-        return run_pipeline(req)
+        return run_pipeline(req, tenant_id=tenant_id)
     except ConcurrencyViolationError as cve:
         logger.warning(f"Concurrency collision on pipeline '{pipeline_id}': {cve}. Attempting force-release of stale lock and retrying once.")
         orchestrator.force_release(pipeline_id)
         try:
-            return run_pipeline(req)
+            return run_pipeline(req, tenant_id=tenant_id)
         except Exception as retry_err:
             logger.error(f"Retry after force_release failed: {retry_err}")
             raise HTTPException(status_code=409, detail=f"Pipeline '{pipeline_id}' busy: {retry_err}")

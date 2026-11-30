@@ -79,18 +79,14 @@ function ScreenRenderer({ onBackToWebsite }) {
     case 'domainpacks':
     case 'domains':
       return (
-        <DomainPacksPage 
-          onSwitchToMarketing={onBackToWebsite}
-        />
+        <DomainPacksPage />
       );
 
     case 'connections':
     case 'vault':
     case 'datasources':
       return (
-        <ConnectionsPage 
-          onSwitchToMarketing={onBackToWebsite}
-        />
+        <ConnectionsPage />
       );
 
     case 'canvas':
@@ -157,9 +153,7 @@ function ScreenRenderer({ onBackToWebsite }) {
     case 'dlq':
     case 'quarantine-workbench':
       return (
-        <QuarantineWorkbenchPage 
-          onSwitchToMarketing={onBackToWebsite}
-        />
+        <QuarantineWorkbenchPage />
       );
 
     case 'audit':
@@ -167,9 +161,7 @@ function ScreenRenderer({ onBackToWebsite }) {
     case 'audit-logs':
     case 'lineage':
       return (
-        <AuditLogViewerPage 
-          onSwitchToMarketing={onBackToWebsite}
-        />
+        <AuditLogViewerPage />
       );
 
     case 'shadow':
@@ -177,9 +169,7 @@ function ScreenRenderer({ onBackToWebsite }) {
     case 'shadow-reconciler':
     case 'parity':
       return (
-        <ShadowReconcilerPage 
-          onSwitchToMarketing={onBackToWebsite}
-        />
+        <ShadowReconcilerPage />
       );
 
     case 'roi':
@@ -187,18 +177,14 @@ function ScreenRenderer({ onBackToWebsite }) {
     case 'roi-dossier':
     case 'dossier':
       return (
-        <ExecutiveRoiPage 
-          onSwitchToMarketing={onBackToWebsite}
-        />
+        <ExecutiveRoiPage />
       );
 
     case 'settings':
     case 'configuration':
     case 'admin':
       return (
-        <SettingsPage 
-          onSwitchToMarketing={onBackToWebsite}
-        />
+        <SettingsPage />
       );
 
     case 'help':
@@ -214,9 +200,7 @@ function ScreenRenderer({ onBackToWebsite }) {
     case 'history':
     case 'runs':
       return (
-        <RunHistoryPage 
-          onSwitchToMarketing={onBackToWebsite}
-        />
+        <RunHistoryPage />
       );
 
     case 'ai-firewall':

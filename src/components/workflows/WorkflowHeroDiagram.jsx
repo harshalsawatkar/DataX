@@ -57,7 +57,7 @@ function Diagram({ mobile }) {
           <text x="12" y="17.6" textAnchor="middle" fontSize="7">{i+1}</text>
           <text x="22" y="18" fontSize="9" fill="white">{type}</text>
           <rect x="91" y="8" width="42" height="13" rx="6" fill={['#ffe6d1','#deebff','#d9f6e7','#deebff','#d9f6e7','#deebff','#e8eedf'][i]}/>
-          <text x="112" y="17" textAnchor="middle" fontSize="7" fill="#344360">● {status}</text>
+          <text x="112" y="17" textAnchor="middle" fontSize="7" fill="#344360">{status}</text>
           <rect x="8" y="32" width="25" height="25" rx="5" fill="#f5f7ff"/>
           <Icon x="14" y="38" width="13" height="13" color="#455475"/>
           <text x="39" y="41" fill="white" fontSize="7.8" fontWeight="600">{title}</text>

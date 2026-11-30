@@ -5,6 +5,8 @@ Handles encrypted credential storage, thread templates, runs history, and audit 
 
 import os
 import json
+from tempfile import NamedTemporaryFile
+from threading import RLock
 from typing import Dict, List, Any
 from cryptography.fernet import Fernet
 
@@ -17,6 +19,7 @@ VAULT_DATA_FILE = os.path.join(VAULT_DIR, ".credentials_vault.json")
 THREADS_STORE_FILE = os.path.join(VAULT_DIR, ".threads_store.json")
 AUDIT_LOGS_FILE = os.path.join(VAULT_DIR, ".audit_logs.json")
 RUNS_STORE_FILE = os.path.join(VAULT_DIR, ".runs_store.json")
+_json_store_lock = RLock()
 
 from db_config import get_storage_uri, DEFAULT_STORAGE_URI, DEFAULT_NEON_URI
 
@@ -189,20 +192,26 @@ DEFAULT_THREADS = [
 import copy
 
 def _read_json_store(filepath: str, default: Any) -> Any:
-    if not os.path.exists(filepath):
-        return default
-    try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
+    with _json_store_lock:
+        try:
+            with open(filepath, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return default
 
 def _write_json_store(filepath: str, data: Any):
-    try:
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-    except Exception as e:
-        print(f"Error writing to {filepath}: {e}")
+    with _json_store_lock:
+        temp_path = None
+        try:
+            with NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=os.path.dirname(os.path.abspath(filepath)), delete=False
+            ) as f:
+                temp_path = f.name
+                json.dump(data, f, indent=2)
+            os.replace(temp_path, filepath)
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                os.unlink(temp_path)
 
 
 def load_threads(tenant_id: str = "tenant_enterprise") -> List[Dict[str, Any]]:
@@ -226,10 +235,11 @@ def load_threads(tenant_id: str = "tenant_enterprise") -> List[Dict[str, Any]]:
 
 def save_threads(threads: List[Dict[str, Any]], tenant_id: str = "tenant_enterprise"):
     tid = (tenant_id or "tenant_enterprise").strip()
-    raw = _read_json_store(THREADS_STORE_FILE, {})
-    store = {"tenant_enterprise": raw} if isinstance(raw, list) else (raw if isinstance(raw, dict) else {})
-    store[tid] = threads
-    _write_json_store(THREADS_STORE_FILE, store)
+    with _json_store_lock:
+        raw = _read_json_store(THREADS_STORE_FILE, {})
+        store = {"tenant_enterprise": raw} if isinstance(raw, list) else (raw if isinstance(raw, dict) else {})
+        store[tid] = threads
+        _write_json_store(THREADS_STORE_FILE, store)
 
 
 def load_audit_logs(tenant_id: str = "tenant_enterprise") -> Dict[str, List[Dict[str, Any]]]:
@@ -261,12 +271,13 @@ def append_run(run_entry: Dict[str, Any], tenant_id: str = "tenant_enterprise"):
     from sanitizer import mask_telemetry_payload
     sanitized_entry = mask_telemetry_payload(run_entry)
     
-    raw = _read_json_store(RUNS_STORE_FILE, {})
-    store = {"tenant_enterprise": raw} if isinstance(raw, list) else (raw if isinstance(raw, dict) else {})
-    runs = store.get(tid, [])
-    runs.insert(0, sanitized_entry)
-    store[tid] = runs[:100]
-    _write_json_store(RUNS_STORE_FILE, store)
+    with _json_store_lock:
+        raw = _read_json_store(RUNS_STORE_FILE, {})
+        store = {"tenant_enterprise": raw} if isinstance(raw, list) else (raw if isinstance(raw, dict) else {})
+        runs = store.get(tid, [])
+        runs.insert(0, sanitized_entry)
+        store[tid] = runs[:100]
+        _write_json_store(RUNS_STORE_FILE, store)
 
 
 def append_audit_log(thread_id: str, log_entry: Dict[str, Any], tenant_id: str = "tenant_enterprise"):
@@ -274,12 +285,13 @@ def append_audit_log(thread_id: str, log_entry: Dict[str, Any], tenant_id: str =
     from sanitizer import mask_telemetry_payload
     sanitized_entry = mask_telemetry_payload(log_entry)
     
-    raw = _read_json_store(AUDIT_LOGS_FILE, {})
-    store = raw if isinstance(raw, dict) else {}
-    tenant_logs = store.get(tid, {})
-    if thread_id not in tenant_logs:
-        tenant_logs[thread_id] = []
-    tenant_logs[thread_id].insert(0, sanitized_entry)
-    tenant_logs[thread_id] = tenant_logs[thread_id][:50]
-    store[tid] = tenant_logs
-    _write_json_store(AUDIT_LOGS_FILE, store)
+    with _json_store_lock:
+        raw = _read_json_store(AUDIT_LOGS_FILE, {})
+        store = raw if isinstance(raw, dict) else {}
+        if store and all(isinstance(value, list) for value in store.values()):
+            store = {"tenant_enterprise": store}
+        tenant_logs = store.setdefault(tid, {})
+        thread_logs = tenant_logs.setdefault(thread_id, [])
+        thread_logs.insert(0, sanitized_entry)
+        tenant_logs[thread_id] = thread_logs[:50]
+        _write_json_store(AUDIT_LOGS_FILE, store)

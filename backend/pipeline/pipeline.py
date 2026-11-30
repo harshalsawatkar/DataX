@@ -14,6 +14,7 @@ if "DATAX_VAULT_DIR" not in os.environ or not os.path.exists(os.environ.get("DAT
 from decimal import Decimal
 from datetime import datetime
 from typing import Dict, Any, List
+from uuid import uuid4
 
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -244,15 +245,19 @@ def execute_dag_nodes(
     return executions
 
 
-def run_pipeline(req: PipelineExecutionRequest) -> Dict[str, Any]:
+def run_pipeline(req: PipelineExecutionRequest, tenant_id: str = "tenant_enterprise") -> Dict[str, Any]:
     # REL-03: Idempotent Execution & Deduplication Gate
+    mode = "dry" if req.dryRun else "live"
     idempotency_key = (
         req.idempotencyKey
         or req.executionId
-        or f"exec_{req.threadId or 'adhoc'}_{req.pipelineName}_{int(time.time() // 30)}"
+        or f"exec_{req.threadId or 'adhoc'}_{req.pipelineName}_{mode}_{int(time.time() // 30)}"
     )
-    can_proceed, cached_result = idempotency_manager.acquire(idempotency_key, req.dict())
+    scoped_key = json.dumps([tenant_id, mode, idempotency_key])
+    can_proceed, cached_result = idempotency_manager.acquire(scoped_key, req.dict())
     if not can_proceed and cached_result:
+        if cached_result.get("status") == "IN_PROGRESS":
+            raise HTTPException(status_code=409, detail="This pipeline execution is already in progress.")
         cached_copy = dict(cached_result)
         cached_copy["idempotent_replay"] = True
         cached_copy["idempotency_key"] = idempotency_key
@@ -261,21 +266,25 @@ def run_pipeline(req: PipelineExecutionRequest) -> Dict[str, Any]:
 
     # Section 7: Concurrency Guard (P0) & Run Controls
     pipeline_id = req.threadId or req.pipelineName
-    run_id = f"RUN-{int(time.time()*1000)%100000}"
-    orchestrator.acquire_lock(pipeline_id, run_id)
+    run_id = f"RUN-{uuid4().hex[:16]}"
+    try:
+        orchestrator.acquire_lock(pipeline_id, run_id)
+    except Exception:
+        idempotency_manager.release(scoped_key)
+        raise
 
     try:
-        outcome = _execute_pipeline_core(req, idempotency_key, pipeline_id, run_id)
+        outcome = _execute_pipeline_core(req, idempotency_key, pipeline_id, run_id, tenant_id)
         orchestrator.release_lock(pipeline_id, run_id, "COMPLETED")
         orchestrator.trigger_downstream_pipelines(pipeline_id)
-        idempotency_manager.commit(idempotency_key, outcome)
+        idempotency_manager.commit(scoped_key, outcome)
         return outcome
     except Exception as e:
         orchestrator.release_lock(pipeline_id, run_id, "FAILED")
         raise
 
 
-def _execute_pipeline_core(req: PipelineExecutionRequest, idempotency_key: str, pipeline_id: str, run_id: str) -> Dict[str, Any]:
+def _execute_pipeline_core(req: PipelineExecutionRequest, idempotency_key: str, pipeline_id: str, run_id: str, tenant_id: str = "tenant_enterprise") -> Dict[str, Any]:
     logs = []
     def log(tag: str, text: str):
         logs.append({"tag": tag, "text": text, "timestamp": datetime.utcnow().isoformat()})
@@ -649,7 +658,7 @@ def _execute_pipeline_core(req: PipelineExecutionRequest, idempotency_key: str, 
     # 6. Audit Trail Logging for Threads
     if req.threadId:
         audit_entry = {
-            "runId": f"run_{req.threadId}_{int(time.time())}",
+            "runId": run_id,
             "timestamp": datetime.utcnow().isoformat(),
             "mode": "DRY_RUN" if is_dry_run else "REAL_COMMIT",
             "extracted": len(raw_records),
@@ -664,25 +673,27 @@ def _execute_pipeline_core(req: PipelineExecutionRequest, idempotency_key: str, 
             "operator": "Studio Visual Runner",
             "summary": f"{'Dry run preview: ' if is_dry_run else 'Committed '}{len(valid_records)} clean rows ({len(autofixed_records)} auto-fixed), {len(quarantine_records)} quarantined."
         }
-        append_audit_log(req.threadId, audit_entry)
+        append_audit_log(req.threadId, audit_entry, tenant_id)
 
-    run_id = f"RUN-{int(time.time()*1000)%100000}"
     if req.threadId:
-        threads = load_threads()
-        for t in threads:
-            t_id = str(t.get("id", ""))
-            req_id = str(req.threadId)
-            pack_id = str(t.get("domainPackId", ""))
-            if t_id == req_id or pack_id == req_id or t_id == f"thread_{req_id}" or t_id.replace("thread_", "") == req_id.replace("thread_", ""):
-                t["lastRun"] = datetime.utcnow().isoformat()
-                t["runCount"] = t.get("runCount", 0) + 1
-                t["healthScore"] = health_val
-                t["healthGrade"] = grade
-                t["status"] = "healthy" if health_val >= 90 else "warning"
-                t["driftScore"] = drift_metrics["driftScore"]
-                t["driftStatus"] = drift_metrics["status"]
-                break
-        save_threads(threads)
+        threads = load_threads(tenant_id)
+        req_id = str(req.threadId)
+        thread = next((item for item in threads if str(item.get("id", "")) == req_id), None)
+        if thread is None:
+            thread = next((item for item in threads if str(item.get("id", "")).removeprefix("thread_") == req_id.removeprefix("thread_")), None)
+        if thread is None:
+            thread = next((item for item in threads if str(item.get("domainPackId", "")) == req_id), None)
+        if thread is not None:
+            thread.update(
+                lastRun=datetime.utcnow().isoformat(),
+                runCount=(thread.get("runCount") or 0) + 1,
+                healthScore=health_val,
+                healthGrade=grade,
+                status="healthy" if health_val >= 90 else "warning",
+                driftScore=drift_metrics["driftScore"],
+                driftStatus=drift_metrics["status"],
+            )
+            save_threads(threads, tenant_id)
 
     run_entry = {
         "id": run_id,
@@ -700,9 +711,9 @@ def _execute_pipeline_core(req: PipelineExecutionRequest, idempotency_key: str, 
         "isDryRun": is_dry_run,
         "timestamp": datetime.utcnow().strftime("%I:%M %p"),
         "timestampIso": datetime.utcnow().isoformat(),
-        "docNo": f"#{run_id.replace('RUN-', '45000')}" if not is_dry_run else None
+        "docNo": f"#45000{int(run_id.removeprefix('RUN-'), 16) % 100000:05d}" if not is_dry_run else None
     }
-    append_run(run_entry)
+    append_run(run_entry, tenant_id)
 
     compliance_pct = round(len(valid_records) / total_recs * 100, 1)
 
@@ -769,6 +780,7 @@ def _execute_pipeline_core(req: PipelineExecutionRequest, idempotency_key: str, 
     final_outcome = {
         "status": "success",
         "runId": run_id,
+        "run": run_entry,
         "idempotencyKey": idempotency_key,
         "docNumber": run_entry["docNo"],
         "isDryRun": is_dry_run,
