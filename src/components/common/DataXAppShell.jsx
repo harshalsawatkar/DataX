@@ -140,6 +140,7 @@ function DataXMasterLayout({ children, showContextBar = false, onSwitchToMarketi
   const PIPELINE_OPERATIONS = [
     { id: 'canvas', label: 'Visual Canvas', screen: 'canvas', icon: Workflow, desc: 'Interactive DAG Rule Builder' },
     { id: 'mapping-studio', label: 'Schema & Migration Studio', screen: 'mapping-studio', icon: FileSpreadsheet, badge: 'SAP FMD', desc: 'Enterprise Schema Migration & Multi-Tab FMDs' },
+    { id: 'udi-studio', label: 'UDI Governance Studio', screen: 'udi-studio', icon: ShieldCheck, badge: 'MedTech', desc: 'RECOVER Drift & PREVENT Stop-Gate' },
     { id: 'templates', label: 'Domain Templates', screen: 'templates', icon: Layers, desc: 'Certified Industry Blueprints' },
     { id: 'quarantine', label: 'Quarantine DLQ', screen: 'quarantine', icon: SlidersHorizontal, desc: 'Dead-Letter Isolation & Fix' },
     { id: 'shadow', label: 'Shadow Parity', screen: 'shadow', icon: Zap, desc: 'Dual-Twin Reconciliation' },
@@ -153,7 +154,7 @@ function DataXMasterLayout({ children, showContextBar = false, onSwitchToMarketi
   ];
 
   const studioRoute = getStudioRoute(currentScreen);
-  const isNavActive = screen => studioRoute.section === screen || (screen === 'mapping-studio' && ['mapping-studio', 'schema-studio', 'migration-studio', 'fmd', 'fmd-mapping'].includes(studioRoute.section));
+  const isNavActive = screen => studioRoute.section === screen || (screen === 'mapping-studio' && ['mapping-studio', 'schema-studio', 'migration-studio', 'fmd', 'fmd-mapping'].includes(studioRoute.section)) || (screen === 'udi-studio' && ['udi-studio', 'udi-governance', 'udi'].includes(studioRoute.section));
   const isCanvasScreen = studioRoute.usesCanvas;
   const showNewWorkflow = studioRoute.showCreate || isCanvasScreen;
 

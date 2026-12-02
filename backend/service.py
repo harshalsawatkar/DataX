@@ -74,6 +74,11 @@ from models import (
     StudioDbCommitRequest,
     MlCertifyRequest,
     UseCaseAdvisorRequest,
+    UdiUploadSourceRequest,
+    UdiRecoverRunRequest,
+    UdiPreventGateRequest,
+    UdiRemediationActionRequest,
+    UdiRulesUpdateRequest,
 )
 from vault import (
     load_threads,
@@ -3254,6 +3259,154 @@ def api_fmd_reset_workspace(request: Request, req: Optional[FmdRoleActionRequest
         return fmd_mapping_engine.reset_workspace(tid=tid, actor=actor, role=role)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
+
+
+# -----------------------------------------------------------------------------
+# UDI Regulatory Data Governance Studio (RECOVER & PREVENT)
+# Zero mock data: operates solely on uploaded extracts & live records.
+# -----------------------------------------------------------------------------
+import udi_governance_engine
+
+
+@app.get("/udi/workspace")
+@app.get("/api/udi/workspace")
+def api_udi_workspace(request: Request, tenant_id: Optional[str] = None):
+    return udi_governance_engine.get_udi_workspace(_resolve_fmd_tenant(request, tenant_id))
+
+
+@app.post("/udi/sources/upload")
+@app.post("/api/udi/sources/upload")
+def api_udi_upload_source(request: Request, req: UdiUploadSourceRequest):
+    tid = _resolve_fmd_tenant(request, req.tenantId)
+    role = _resolve_fmd_role(request, req.role)
+    try:
+        return udi_governance_engine.upload_udi_source(
+            tid=tid,
+            source_type=req.sourceType,
+            file_name=req.fileName,
+            content_base64=req.contentBase64,
+            parsed_sheets=req.parsedSheets,
+            records=req.records,
+            actor=req.actor,
+            role=role,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/udi/sources/{source_id}")
+@app.delete("/api/udi/sources/{source_id}")
+def api_udi_delete_source(request: Request, source_id: str, tenant_id: Optional[str] = None, role: Optional[str] = None, actor: str = "Regulatory Data Steward"):
+    tid = _resolve_fmd_tenant(request, tenant_id)
+    resolved_role = _resolve_fmd_role(request, role)
+    try:
+        return udi_governance_engine.delete_udi_source(tid=tid, source_id=source_id, actor=actor, role=resolved_role)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/udi/workspace/reset")
+@app.post("/api/udi/workspace/reset")
+def api_udi_reset_workspace(request: Request, req: Optional[FmdRoleActionRequest] = None):
+    tid = _resolve_fmd_tenant(request, req.tenantId if req else None)
+    role = _resolve_fmd_role(request, req.role if req else None)
+    actor = req.actor if req else "Regulatory Data Steward"
+    try:
+        return udi_governance_engine.reset_udi_workspace(tid=tid, actor=actor, role=role)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+
+@app.post("/udi/rules/update")
+@app.post("/api/udi/rules/update")
+def api_udi_update_rules(request: Request, req: UdiRulesUpdateRequest):
+    tid = _resolve_fmd_tenant(request, req.tenantId)
+    role = _resolve_fmd_role(request, req.role)
+    try:
+        return udi_governance_engine.update_udi_rules_config(
+            tid=tid,
+            decision_rules=req.decisionRules,
+            true_north_matrix=req.trueNorthMatrix,
+            actor=req.actor,
+            role=role,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+
+@app.post("/udi/recover/run")
+@app.post("/api/udi/recover/run")
+def api_udi_recover_run(request: Request, req: Optional[UdiRecoverRunRequest] = None):
+    tid = _resolve_fmd_tenant(request, req.tenantId if req else None)
+    role = _resolve_fmd_role(request, req.role if req else None)
+    try:
+        return udi_governance_engine.run_udi_recover_reconciliation(
+            tid=tid,
+            target_market=req.targetMarket if req else "ALL",
+            attribute_scope=req.attributeScope if req else None,
+            fuzzy_threshold=req.fuzzyThreshold if req else 0.86,
+            actor=req.actor if req else "Regulatory Data Steward",
+            role=role,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/udi/prevent/gate")
+@app.post("/api/udi/prevent/gate")
+def api_udi_prevent_gate(request: Request, req: Optional[UdiPreventGateRequest] = None):
+    tid = _resolve_fmd_tenant(request, req.tenantId if req else None)
+    try:
+        return udi_governance_engine.run_udi_prevent_gate(
+            tid=tid,
+            product_records=req.productRecords if req else None,
+            target_market=req.targetMarket if req else "US_FDA",
+            strictness_mode=req.strictnessMode if req else "STRICT",
+            actor=req.actor if req else "Regulatory Data Steward",
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/udi/remediation/decide")
+@app.post("/api/udi/remediation/decide")
+def api_udi_remediation_decide(request: Request, req: UdiRemediationActionRequest):
+    tid = _resolve_fmd_tenant(request, req.tenantId)
+    role = _resolve_fmd_role(request, req.role)
+    try:
+        return udi_governance_engine.decide_udi_remediation(
+            tid=tid,
+            exception_id=req.exceptionId,
+            decision=req.decision,
+            actor=req.actor,
+            role=role,
+            justification=req.justification,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/udi/export")
+@app.get("/api/udi/export")
+def api_udi_export(request: Request, format: str = "xlsx", tenant_id: Optional[str] = None):
+    content, fname, media = udi_governance_engine.export_udi_discrepancy_report(
+        tid=_resolve_fmd_tenant(request, tenant_id),
+        fmt=format,
+    )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 if __name__ == "__main__":

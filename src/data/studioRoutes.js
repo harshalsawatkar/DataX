@@ -22,6 +22,7 @@ const routes = [
   { label: 'AI Firewall', section: 'ai-firewall', showCreate: true, screens: ['ai-firewall', 'firewall', 'rag-firewall', 'agent-guard'] },
   { label: 'ML Certify', section: 'ml-certify', screens: ['ml-certify', 'ml-certification', 'ml-gate', 'drift-gate'] },
   { label: 'FMD Mapping Studio', section: 'mapping-studio', screens: ['mapping-studio', 'fmd', 'fmd-mapping'] },
+  { label: 'UDI Regulatory Governance', section: 'udi-studio', screens: ['udi-studio', 'udi-governance', 'udi'] },
   { label: 'SAP BW Demo', section: 'legacy-poc', screens: ['legacy-poc'] },
   { label: 'Sign in', section: 'auth', screens: ['login', 'signin', 'sign-in'] },
   { label: 'Create account', section: 'auth', screens: ['register', 'signup', 'sign-up'] }
