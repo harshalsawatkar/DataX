@@ -216,6 +216,50 @@ const DOMAIN_PACK_CATALOG = [
       'Payload MD5 checksum integrity',
       'Primary key null rate zero tolerance'
     ]
+  },
+  {
+    id: 'udi_recover_reconciliation',
+    packKey: 'udi_recover_reconciliation',
+    name: 'UDI RECOVER: Health Authority vs. Internal Reconciliation',
+    category: 'Life sciences & MedTech',
+    tier: 'Tier 1',
+    tierLevel: 1,
+    badge: 'FDA GUDID & EUDAMED',
+    desc: 'Reconcile submitted Health Authority UDI baselines against internal SAP ERP, Veeva RIM, and PLM extracts across GTIN, MATNR, Catalog#, and Packaging Level.',
+    pipeline: 'GUDID + SAP/Veeva → Composite Matcher → GTIN Impact & Remediation',
+    icon: iconSource,
+    nodeCount: 6,
+    rulesCount: 6,
+    rules: [
+      'GS1 GTIN-14 Mod-10 check digit validation',
+      'Sterility & Single-Use GTIN re-issue trigger',
+      'Package quantity & UOM drift detection',
+      'Natural rubber latex indicator consistency',
+      'MRI safety status cross-system parity',
+      'Missing HA / orphaned internal record check'
+    ]
+  },
+  {
+    id: 'udi_prevent_readiness',
+    packKey: 'udi_prevent_readiness',
+    name: 'UDI PREVENT: Regulatory True North & Readiness Stop-Gate',
+    category: 'Life sciences & MedTech',
+    tier: 'Tier 1',
+    tierLevel: 1,
+    badge: '21 CFR 830 Stop-Gate',
+    desc: 'Validate structured ERP/RIM records and unstructured IFU PDFs against True North attribute authority precedence before regulatory submission.',
+    pipeline: 'True North + IFU PDFs → 12-Rule Engine → HITL Stop-Gate',
+    icon: iconSandbox,
+    nodeCount: 6,
+    rulesCount: 6,
+    rules: [
+      'True North mandatory attribute completeness',
+      'Authoritative Source-of-Truth conflict resolver',
+      'Unstructured IFU PDF claim cross-check',
+      'GMDN 5-digit classification code guard',
+      'Storage & shelf-life labeling alignment',
+      'HARD_BLOCK / HUMAN_REVIEW submission gate'
+    ]
   }
 ];
 
@@ -246,6 +290,7 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
     { label: 'Procurement & ERP', value: 'Procurement & ERP' },
     { label: 'Supply chain', value: 'Supply chain' },
     { label: 'Healthcare', value: 'Healthcare' },
+    { label: 'Life sciences & MedTech', value: 'Life sciences & MedTech' },
     { label: 'Data lakehouse', value: 'Data lakehouse' }
   ];
 
@@ -282,7 +327,7 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
               Domain templates
             </h1>
             <p className="text-xs text-slate-500 mt-1 max-w-3xl">
-              10 production pipelines across ERP, SOX 404, GenAI RAG, vector search, warehouses and lakehouses. Load one onto the canvas in a click.
+              {DOMAIN_PACK_CATALOG.length} production pipelines across ERP, SOX 404, Life Sciences UDI, GenAI RAG, vector search, warehouses and lakehouses. Load one onto the canvas in a click.
             </p>
           </div>
 
@@ -427,7 +472,7 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
 
         {/* Footer Note matching 05.4 */}
         <p className="text-xs text-slate-400 text-center pt-4">
-          Showing {filteredPacks.length} of 10 · Procurement, Supply chain, Healthcare and Lakehouse templates continue below.
+          Showing {filteredPacks.length} of {DOMAIN_PACK_CATALOG.length} · Enterprise domain templates across ERP, Life Sciences UDI, Healthcare and Lakehouse.
         </p>
       </main>
     </DataXAppShell>

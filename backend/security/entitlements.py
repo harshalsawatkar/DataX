@@ -35,7 +35,7 @@ TIER_QUOTAS = {
         "max_custom_connectors": 9999,
         "ai_synthesis_monthly_limit": 999999,
         "sla_tier": "Mission Critical 24/7 (1-hr response)",
-        "features": ["duckdb_ast", "all_connectors", "circuit_breakers", "durable_dlq", "audit_trail", "rbac", "sso_saml", "custom_sdk", "multi_region"]
+        "features": ["duckdb_ast", "all_connectors", "circuit_breakers", "durable_dlq", "audit_trail", "rbac", "sso_saml", "custom_sdk", "multi_region", "udi_governance"]
     }
 }
 

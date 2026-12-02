@@ -41,6 +41,7 @@ export const DIRECTORY_SECTIONS = [
     items: [
       { id: 'canvas', label: 'Visual Canvas', icon: LayoutGrid, screen: 'canvas' },
       { id: 'mapping_studio', label: 'Schema & Migration Studio', icon: FileSpreadsheet, screen: 'mapping-studio', badge: '4' },
+      { id: 'udi_studio', label: 'UDI Governance Studio', icon: ShieldCheck, screen: 'udi-studio', badge: 'UDI' },
       { id: 'templates', label: 'Domain Templates', icon: Layers, screen: 'templates', badge: '10' },
       { id: 'quarantine', label: 'Quarantine', icon: Inbox, screen: 'quarantine', badge: '50' },
       { id: 'shadow_parity', label: 'Shadow Parity', icon: Eye, screen: 'shadow' },

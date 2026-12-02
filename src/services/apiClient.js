@@ -169,4 +169,23 @@ export const fmdApi = {
     apiRequest('/fmd/reset-workspace', { method: 'POST', body: payload }),
 };
 
+export const udiApi = {
+  getWorkspace: () => apiRequest('/udi/workspace', { method: 'GET' }),
+  uploadSource: (payload) =>
+    apiRequest('/udi/sources/upload', { method: 'POST', body: payload, timeoutMs: 60000 }),
+  deleteSource: (sourceId) =>
+    apiRequest(`/udi/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' }),
+  resetWorkspace: (payload = {}) =>
+    apiRequest('/udi/workspace/reset', { method: 'POST', body: payload }),
+  updateRules: (payload) =>
+    apiRequest('/udi/rules/update', { method: 'POST', body: payload }),
+  runRecover: (payload = {}) =>
+    apiRequest('/udi/recover/run', { method: 'POST', body: payload, timeoutMs: 60000 }),
+  runPreventGate: (payload = {}) =>
+    apiRequest('/udi/prevent/gate', { method: 'POST', body: payload, timeoutMs: 60000 }),
+  decideRemediation: (payload) =>
+    apiRequest('/udi/remediation/decide', { method: 'POST', body: payload }),
+  getExportUrl: (format = 'xlsx') => `${API_BASE_URL}/udi/export?format=${encodeURIComponent(format)}`,
+};
+
 export default api;

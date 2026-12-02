@@ -1,21 +1,22 @@
 import React from 'react';
-import { ArrowRight, ArrowUpRight, Bot, Database, FlaskConical, Table2 } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bot, Database, FlaskConical, ShieldCheck, Table2 } from 'lucide-react';
 
-export default function UseCasesSection({ onOpenCanvas, onOpenFirewall, onOpenMlGate, onOpenMappingStudio, onOpenAdvisor }) {
+export default function UseCasesSection({ onOpenCanvas, onOpenFirewall, onOpenMlGate, onOpenMappingStudio, onOpenUdiStudio, onOpenAdvisor }) {
   const cards = [
     [Database, 'Database & ERP migrations', 'Move data across systems, catch errors, and keep records clean.', 'Open canvas', onOpenCanvas],
     [Bot, 'AI agent & privacy firewall', 'Protect sensitive data and block prompt injection before it reaches AI tools.', 'Open firewall', onOpenFirewall],
     [FlaskConical, 'ML training & drift gate', 'Check training data for drift and leakage before running your ML model.', 'Open ML gate', onOpenMlGate],
     [Table2, 'Schema & Migration Studio', 'Map Excel FMD files, compare rules, and prepare SAP BODS staging data.', 'Open studio', onOpenMappingStudio],
+    [ShieldCheck, 'UDI Regulatory Governance', 'Reconcile Health Authority UDI records, assess GTIN impact, and gate upstream readiness.', 'Open UDI studio', onOpenUdiStudio],
   ];
   return (
     <section>
       <h2 className="text-[32px] font-semibold tracking-tight">Start from a use case</h2>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
-        <p>Four ways teams use DataX. Each opens the matching studio.</p>
+        <p>Five ways teams use DataX. Each opens the matching studio.</p>
         <button onClick={onOpenAdvisor} className="flex items-center gap-1 italic">Not sure? Ask the advisor <ArrowUpRight size={14}/></button>
       </div>
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {cards.map(([Icon, title, description, action, open]) => (
           <button
             key={title}

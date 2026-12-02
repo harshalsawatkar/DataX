@@ -237,3 +237,48 @@ class UseCaseAdvisorRequest(BaseModel):
     stack: Optional[List[str]] = None
     goal: Optional[str] = None
     schema_columns: Optional[List[str]] = None
+
+
+class UdiUploadSourceRequest(BaseModel):
+    sourceType: str  # ha_gudid | sap_erp | veeva_rim | plm | ifu_pdf | true_north
+    fileName: str
+    contentBase64: Optional[str] = None
+    parsedSheets: Optional[Dict[str, List[Dict[str, Any]]]] = None
+    records: Optional[List[Dict[str, Any]]] = None
+    actor: str = "Regulatory Data Steward"
+    role: str = "Regulatory Data Steward"
+    tenantId: Optional[str] = None
+
+
+class UdiRecoverRunRequest(BaseModel):
+    targetMarket: Optional[str] = "ALL"
+    attributeScope: Optional[List[str]] = None
+    fuzzyThreshold: float = 0.86
+    actor: str = "Regulatory Data Steward"
+    role: str = "Regulatory Data Steward"
+    tenantId: Optional[str] = None
+
+
+class UdiPreventGateRequest(BaseModel):
+    productRecords: Optional[List[Dict[str, Any]]] = None
+    targetMarket: str = "US_FDA"
+    strictnessMode: str = "STRICT"
+    actor: str = "Regulatory Data Steward"
+    tenantId: Optional[str] = None
+
+
+class UdiRemediationActionRequest(BaseModel):
+    exceptionId: str
+    decision: str  # APPROVE_GTIN_REISSUE | SYNC_TO_RIM | WAIVE_WITH_RATIONALE
+    actor: str = "Regulatory Data Steward"
+    role: str = "Regulatory Data Steward"
+    justification: str
+    tenantId: Optional[str] = None
+
+
+class UdiRulesUpdateRequest(BaseModel):
+    decisionRules: Optional[List[Dict[str, Any]]] = None
+    trueNorthMatrix: Optional[List[Dict[str, Any]]] = None
+    actor: str = "Regulatory Data Steward"
+    role: str = "Regulatory Data Steward"
+    tenantId: Optional[str] = None

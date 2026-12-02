@@ -18,7 +18,7 @@ export default function App() {
     const path = window.location.pathname.toLowerCase();
     if (hash === '#website') return 'website';
     if (hash && hash !== '#' && hash !== '#/') return 'poc';
-    if (path.includes('poc') || path.includes('cleanflow') || path.includes('canvas') || path.includes('threads') || path.includes('studio')) return 'poc';
+    if (path.includes('poc') || path.includes('cleanflow') || path.includes('canvas') || path.includes('threads') || path.includes('studio') || path.includes('udi')) return 'poc';
     return 'website';
   });
   const [demoModalOpen, setDemoModalOpen] = useState(false);
@@ -41,7 +41,9 @@ export default function App() {
         path.includes('canvas') ||
         path.includes('threads') ||
         path.includes('studio') ||
-        path.includes('mapping-studio')
+        path.includes('mapping-studio') ||
+        path.includes('udi-studio') ||
+        path.includes('udi-governance')
       ) {
         setActiveView('poc');
       } else {

@@ -1524,6 +1524,72 @@ export const TEMPLATE_AUTOFILLS = {
       { id: 'r_pl_3', name: 'Payload MD5 Checksum', field: 'checksum', severity: 'Critical', code: 'checksum == CALCULATED_HASH', selected: true, desc: 'Verify bit-level data transfer integrity' },
       { id: 'r_pl_4', name: 'Primary Key Null Rate Zero', field: 'event_id', severity: 'Critical', code: 'event_id IS NOT NULL', selected: true, desc: 'Zero tolerance for null primary keys in lakehouse' }
     ]
+  },
+
+  // -----------------------------------------------------------------------
+  // 11. TIER 1: UDI RECOVER — Health Authority vs. Internal Reconciliation
+  // -----------------------------------------------------------------------
+  udi_recover_reconciliation: {
+    id: 'udi_recover_reconciliation',
+    name: 'UDI RECOVER: Health Authority vs. Internal Reconciliation',
+    shortName: 'UDI RECOVER',
+    category: 'Life Sciences & MedTech',
+    priority: 'Tier 1 (Mission-Critical)',
+    desc: 'Reconcile submitted FDA GUDID / EUDAMED baselines against current internal SAP ERP, Veeva RIM, and PLM extracts across composite UDI keys and evaluate GTIN re-issue rules.',
+    nodes: [
+      { id: 'node-source', type: 'source', x: 60, y: 165, width: 215, height: 145, title: 'GUDID + ERP/RIM Extracts', system: 'Uploaded Sources', table: '', rowCount: '', status: 'Ready', variant: 'blue' },
+      { id: 'node-rules', type: 'rules', x: 350, y: 165, width: 215, height: 145, title: 'GTIN & Drift Rule Engine', system: '12 FDA/GS1 Rules', ruleCount: 12, aiModel: 'deterministic', status: 'Active', variant: 'indigo' },
+      { id: 'node-router', type: 'router', x: 640, y: 165, width: 215, height: 145, title: 'Impact Classifier', system: 'GTIN Re-issue · HA Update · Sync', split: 'GTIN Re-issue · HA Update · Sync', healthGate: '95%', status: 'Active', variant: 'purple' },
+      { id: 'node-hitl', type: 'hitl', x: 930, y: 45, width: 215, height: 140, title: 'Steward Remediation Gate', system: '21 CFR Part 11 Sign-off', sla: '24 h', table: '', status: 'Armed', variant: 'orange' },
+      { id: 'node-target', type: 'target', x: 1200, y: 45, width: 215, height: 140, title: 'Remediation Pack Export', system: 'XLSX / CSV / GUDID', table: '', status: 'Ready', variant: 'green' },
+      { id: 'node-quarantine', type: 'quarantine', x: 930, y: 280, width: 215, height: 145, title: 'Critical GTIN Queue', system: 'GTIN Re-issue Exceptions', table: '', status: 'Locked', variant: 'orange' }
+    ],
+    edges: [
+      { id: 'e-u1', from: 'node-source', to: 'node-rules', label: 'Composite Key Match' },
+      { id: 'e-u2', from: 'node-rules', to: 'node-router', label: 'Drift & Impact' },
+      { id: 'e-u3', from: 'node-router', to: 'node-hitl', label: 'HA Update / Sync', variant: 'purple' },
+      { id: 'e-u4', from: 'node-hitl', to: 'node-target', label: 'Steward Approved', variant: 'green' },
+      { id: 'e-u5', from: 'node-router', to: 'node-quarantine', label: 'GTIN Re-issue Risk', variant: 'orange' }
+    ],
+    sourceConfig: { engine: 'file_upload', host: '', port: '', database: '', user: '', password: '', table: '', connectionUri: '' },
+    targetConfig: { engine: 'postgres', host: '', port: '5432', database: '', user: '', password: '', table: '', quarantineTable: '', writeMode: 'append', connectionUri: '' },
+    rules: [
+      { id: 'udi_r01', name: 'GS1 GTIN-14 Check Digit', field: 'gtin', severity: 'Critical', code: 'GS1_MOD10(gtin) == TRUE', selected: true, desc: 'Deterministic Modulo-10 check digit validation' },
+      { id: 'udi_r02', name: 'Sterility Drift Trigger', field: 'sterile', severity: 'Critical', code: 'ha.sterile == internal.sterile', selected: true, desc: 'Sterility change triggers mandatory GTIN re-issue' },
+      { id: 'udi_r04', name: 'Package Quantity Trigger', field: 'package_quantity', severity: 'Critical', code: 'ha.package_quantity == internal.package_quantity', selected: true, desc: 'Package count change requires distinct Package DI' }
+    ]
+  },
+
+  // -----------------------------------------------------------------------
+  // 12. TIER 1: UDI PREVENT — Regulatory True North & Readiness Stop-Gate
+  // -----------------------------------------------------------------------
+  udi_prevent_readiness: {
+    id: 'udi_prevent_readiness',
+    name: 'UDI PREVENT: Regulatory True North & Readiness Stop-Gate',
+    shortName: 'UDI PREVENT',
+    category: 'Life Sciences & MedTech',
+    priority: 'Tier 1 (Mission-Critical)',
+    desc: 'Enforce upstream Regulatory True North mapping, authoritative Source-of-Truth precedence, and unstructured IFU PDF claim cross-checking prior to regulatory submission.',
+    nodes: [
+      { id: 'node-source', type: 'source', x: 60, y: 165, width: 215, height: 145, title: 'ERP / RIM / PLM + IFU PDF', system: 'Multi-Modal Upload', table: '', rowCount: '', status: 'Ready', variant: 'blue' },
+      { id: 'node-rules', type: 'rules', x: 360, y: 165, width: 215, height: 145, title: 'True North & IFU Gate', system: 'Precedence + Hybrid RAG', ruleCount: 12, aiModel: 'deterministic', status: 'Active', variant: 'indigo' },
+      { id: 'node-conditional', type: 'conditional', x: 660, y: 165, width: 215, height: 145, title: 'Readiness Stop-Gate', system: 'PASS · WARN · HARD_BLOCK', table: 'TRUE · FALSE', status: 'Active', variant: 'purple' },
+      { id: 'node-target', type: 'target', x: 960, y: 45, width: 215, height: 140, title: 'Submission Ready', system: 'FDA GUDID / EUDAMED', table: '', status: 'Ready', variant: 'green' },
+      { id: 'node-quarantine', type: 'quarantine', x: 960, y: 280, width: 215, height: 145, title: 'HITL Quarantine Gate', system: 'Blocked / Contradicted', table: '', status: 'Locked', variant: 'orange' }
+    ],
+    edges: [
+      { id: 'e-p1', from: 'node-source', to: 'node-rules', label: 'Structured + IFU Chunks' },
+      { id: 'e-p2', from: 'node-rules', to: 'node-conditional', label: 'Evaluated Readiness' },
+      { id: 'e-p3', from: 'node-conditional', to: 'node-target', label: 'PASS', variant: 'green' },
+      { id: 'e-p4', from: 'node-conditional', to: 'node-quarantine', label: 'HARD_BLOCK / REVIEW', variant: 'orange' }
+    ],
+    sourceConfig: { engine: 'file_upload', host: '', port: '', database: '', user: '', password: '', table: '', connectionUri: '' },
+    targetConfig: { engine: 'postgres', host: '', port: '5432', database: '', user: '', password: '', table: '', quarantineTable: '', writeMode: 'append', connectionUri: '' },
+    rules: [
+      { id: 'udi_r12', name: 'IFU PDF Claim Cross-Check', field: 'sterile', severity: 'Critical', code: 'ifu.sterile == sap.sterile', selected: true, desc: 'IFU labeling claims must match structured ERP/RIM records' },
+      { id: 'udi_r05', name: 'Latex Indicator Alignment', field: 'latex_indicator', severity: 'Critical', code: 'ifu.latex == plm.latex', selected: true, desc: 'Natural rubber latex claims must align across IFU and PLM' },
+      { id: 'udi_r06', name: 'MRI Safety Consistency', field: 'mri_safety', severity: 'Critical', code: 'rim.mri_safety == ifu.mri_safety', selected: true, desc: 'MRI safety designation verified against IFU text' }
+    ]
   }
 };
 
@@ -1544,6 +1610,8 @@ export const getWorkflowTemplate = (threadOrKey) => {
 
   if (TEMPLATE_AUTOFILLS[key]) return TEMPLATE_AUTOFILLS[key];
 
+  if (key.includes('udi') && key.includes('prevent')) return TEMPLATE_AUTOFILLS.udi_prevent_readiness;
+  if (key.includes('udi') || key.includes('gudid') || key.includes('gtin')) return TEMPLATE_AUTOFILLS.udi_recover_reconciliation;
   if (key.includes('ml') || key.includes('drift') || key.includes('psi') || key.includes('leakage') || key.includes('train')) return TEMPLATE_AUTOFILLS.ml_dataset_certification;
   if (key.includes('rag') || key.includes('firewall') || key.includes('contract') || key.includes('policy')) return TEMPLATE_AUTOFILLS.enterprise_rag_knowledge;
   if (key.includes('salesforce') || key.includes('sfdc') || key.includes('lead') || key.includes('opp')) return TEMPLATE_AUTOFILLS.salesforce_crm_bigquery;
