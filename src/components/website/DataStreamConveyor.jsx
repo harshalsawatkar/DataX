@@ -1,10 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import './DataStreamConveyor.css';
 
-const PITCH = 51;
-const SPEED = 85;
-const GATE_Y = 126;
-const TRAY_Y = 356;
+const PITCH = 64;
+const SPEED = 65;
+const GATE_Y = 136;
+const TRAY_Y = 312;
+const ART_HEIGHT = 376;
 
 function rounded(ctx, x, y, w, h, r, fill, stroke) {
   ctx.beginPath();
@@ -23,42 +24,42 @@ function gradient(ctx, x, y, endX, endY, stops) {
   return fill;
 }
 
-function tile(ctx, x, y, rejected, checked, angle, blur) {
+function tile(ctx, x, y, incoming, angle = 0) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
-  if (blur > 0) ctx.filter = `blur(${blur}px)`;
-  const rim = rejected ? '#fe9660' : '#a9c6ff';
-  const face = gradient(ctx, -18, 18, 17, -19, rejected
-    ? [[0, '#ff6427'], [.18, '#a12c14'], [.58, '#6e1c15'], [.85, '#d54b25'], [1, '#ffa66d']]
-    : [[0, '#88a9ef'], [.12, '#45638f'], [.36, '#1d2d4c'], [.62, '#283c5c'], [.86, '#526c9a'], [1, '#c4d9ff']]);
+  const face = gradient(ctx, 0, -22, 0, 22, incoming
+    ? [[0, '#ff806b'], [.48, '#f45d49'], [1, '#bd392d']]
+    : [[0, '#6186ff'], [.45, '#3a64fa'], [1, '#2549b9']]);
+  ctx.shadowColor = incoming ? '#ff634a77' : '#3867ff88';
+  ctx.shadowBlur = 17;
   ctx.lineWidth = 1;
-  rounded(ctx, -19, -19, 38, 38, 7, face, rim);
-  rounded(ctx, -16, -16, 32, 31, 5, gradient(ctx, -16, -16, 16, 15,
-    [[0, '#ffffff30'], [.48, '#ffffff00'], [.8, '#040c201c'], [1, '#ffffff36']]));
-  if (checked) {
-    ctx.strokeStyle = '#d4ff3a';
-    ctx.lineWidth = 4;
-    ctx.lineCap = ctx.lineJoin = 'round';
-    ctx.shadowColor = '#c4ff35';
-    ctx.shadowBlur = 5;
-    ctx.beginPath();
-    ctx.moveTo(-9, 0);
-    ctx.lineTo(-3, 6);
-    ctx.lineTo(9, -7);
-    ctx.stroke();
+  rounded(ctx, -22, -22, 44, 44, 12, face, '#ffffff22');
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = incoming ? '#fff0db' : '#d4ff3a';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (incoming) {
+    ctx.moveTo(-9, -4);
+    ctx.lineTo(8, -4);
+    ctx.moveTo(-9, 4);
+    ctx.lineTo(1, 4);
+  } else {
+    ctx.moveTo(-7, 0);
+    ctx.lineTo(-2, 5);
+    ctx.lineTo(8, -5);
   }
+  ctx.stroke();
   ctx.restore();
 }
 
 function scanner(ctx) {
   ctx.save();
-  ctx.shadowColor = '#245aff';
-  ctx.shadowBlur = 23;
-  const glass = gradient(ctx, -11, 0, 11, 0, [[0, '#859cff'], [.17, '#2857ce'], [.48, '#102978'], [.72, '#357bff'], [.89, '#a0f9ff'], [1, '#3271ff']]);
-  rounded(ctx, -11, 20, 22, 215, 10, glass, '#7aafff');
-  rounded(ctx, 1, 22, 6, 209, 3, gradient(ctx, 0, 20, 0, 235,
-    [[0, '#e2ffff'], [.1, '#619bff42'], [.85, '#388aff33'], [1, '#a2fcff']]));
+  ctx.shadowColor = '#4d7cff';
+  ctx.shadowBlur = 20;
+  const glass = gradient(ctx, -6, 0, 6, 0, [[0, '#98bfff'], [.5, '#75a0ff'], [1, '#c1d5ff']]);
+  rounded(ctx, -6, GATE_Y - 94, 12, 188, 6, glass, '#adc8ff');
   ctx.restore();
 }
 
@@ -72,24 +73,12 @@ function tray(ctx) {
   ctx.fillRect(-110, TRAY_Y - 80, 220, 210);
   ctx.shadowColor = '#3e6bff';
   ctx.shadowBlur = 10;
-  ctx.beginPath();
-  ctx.moveTo(-111, TRAY_Y - 8);
-  ctx.lineTo(111, TRAY_Y - 8);
-  ctx.lineTo(102, TRAY_Y + 13);
-  ctx.quadraticCurveTo(100, TRAY_Y + 18, 90, TRAY_Y + 18);
-  ctx.lineTo(-90, TRAY_Y + 18);
-  ctx.quadraticCurveTo(-100, TRAY_Y + 18, -102, TRAY_Y + 13);
-  ctx.closePath();
-  ctx.fillStyle = gradient(ctx, -111, 0, 111, 0, [[0, '#96c4ff'], [.11, '#26468b99'], [.5, '#334e7566'], [.88, '#132c6299'], [1, '#95c6ff']]);
-  ctx.fill();
-  ctx.strokeStyle = '#668dff';
-  ctx.stroke();
-  rounded(ctx, -111, TRAY_Y - 17, 222, 13, 6, '#19367288', '#86adff');
+  rounded(ctx, -85, TRAY_Y - 7, 170, 14, 7, '#243674', '#7a99ff');
   ctx.restore();
 }
 
 function render(ctx, width, height, time) {
-  const scale = height / 440;
+  const scale = height / ART_HEIGHT;
   const half = width / (2 * scale);
   ctx.clearRect(0, 0, width, height);
   ctx.save();
@@ -101,22 +90,18 @@ function render(ctx, width, height, time) {
   for (let i = centerIndex - count; i <= centerIndex + count; i++) {
     const x = distance - i * PITCH;
     const rejected = i % 6 === 0;
-    const blur = Math.max(0, (Math.abs(x) / half - .72) * 15);
+    const fade = Math.min(1, Math.max(0, (1 - Math.abs(x) / half) / .24));
+    const phase = x / SPEED;
     if (x <= 0 || !rejected) {
-      tile(ctx, x, GATE_Y, rejected, x > 0, x < 0 ? -.035 * Math.sin(i * 2) : 0, blur);
-    } else {
-      const t = x / SPEED / 4.2;
-      if (t <= 1) {
-        const fallX = -40 * Math.sin(Math.PI * t);
-        const fallY = GATE_Y + (TRAY_Y - 24 - GATE_Y) * t * t;
-        ctx.save();
-        ctx.globalAlpha = .14;
-        tile(ctx, fallX - 2, fallY - 16 * t, true, false, -.6 * t, 3);
-        ctx.restore();
-        tile(ctx, fallX, fallY, true, false, -.8 * t, 0);
-      }
+      ctx.globalAlpha = fade;
+      tile(ctx, x, GATE_Y, x <= 0);
+    } else if (phase < 1.1) {
+      const progress = phase / 1.1;
+      ctx.globalAlpha = 1 - progress;
+      tile(ctx, 0, GATE_Y + (TRAY_Y - GATE_Y - 18) * progress ** 2, true, .35 * progress);
     }
   }
+  ctx.globalAlpha = 1;
   scanner(ctx);
   tray(ctx);
   ctx.restore();

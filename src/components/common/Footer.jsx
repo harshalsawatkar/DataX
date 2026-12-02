@@ -4,7 +4,7 @@ import markLogo from '../../assets/landing-logo-mark.svg';
 const NAV_LINKS = [
   { label: 'How it works', href: '#how-it-works' },
   { label: 'Use cases', href: '#use-cases' },
-  { label: 'Security', href: '#for-leaders' },
+  { label: 'Security', href: '#security' },
   { label: 'Privacy', href: '#' },
   { label: 'Contact', href: '#' },
 ];
@@ -32,7 +32,7 @@ export default function Footer({ setActiveView }) {
               href={href}
               className="whitespace-nowrap text-[#474E61] transition-colors hover:text-[#2D55F5]"
               onClick={(event) => {
-                if (href.length > 1) {
+                if (href.length > 1 && href !== '#security') {
                   event.preventDefault();
                   document.getElementById(href.slice(1))?.scrollIntoView({ behavior: 'smooth' });
                 }

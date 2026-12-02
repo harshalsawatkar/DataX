@@ -7,15 +7,19 @@ const LINKS = [
   ['How it works', 'how-it-works'],
   ['Use cases', 'use-cases'],
   ['For leaders', 'for-leaders'],
-  ['Security', 'for-leaders'],
+  ['Security', 'security'],
 ];
 
-export default function LandingNavbar({ setActiveView, onOpenDemo }) {
+export default function LandingNavbar({ setActiveView, activeView, onOpenDemo }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const scrollToSection = (id) => {
+  const followLink = (event, id) => {
     setMobileOpen(false);
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    const target = activeView === 'website' ? document.getElementById(id) : null;
+    if (target && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth' });
+    }
   };
 
   return (
@@ -32,9 +36,9 @@ export default function LandingNavbar({ setActiveView, onOpenDemo }) {
 
         <div className="hidden items-center gap-[26px] whitespace-nowrap text-[13px] font-medium leading-[1.45] text-[#A6ADC2] md:flex">
           {LINKS.map(([label, id]) => (
-            <button type="button" key={label} className="transition-colors hover:text-white" onClick={() => scrollToSection(id)}>
+            <a href={`#${id}`} key={label} aria-current={id === 'security' && activeView === 'security' ? 'page' : undefined} className="transition-colors hover:text-white aria-[current=page]:text-white" onClick={event => followLink(event, id)}>
               {label}
-            </button>
+            </a>
           ))}
         </div>
 
@@ -63,9 +67,9 @@ export default function LandingNavbar({ setActiveView, onOpenDemo }) {
       {mobileOpen && (
         <div id="landing-mobile-menu" className="landing-nav pointer-events-auto mt-2 flex flex-col gap-3 rounded-[20px] border border-white/10 p-5 md:hidden">
           {LINKS.map(([label, id]) => (
-            <button type="button" key={label} className="border-b border-white/10 py-2 text-left text-sm text-[#A6ADC2] hover:text-white" onClick={() => scrollToSection(id)}>
+            <a href={`#${id}`} key={label} aria-current={id === 'security' && activeView === 'security' ? 'page' : undefined} className="border-b border-white/10 py-2 text-left text-sm text-[#A6ADC2] hover:text-white aria-[current=page]:text-white" onClick={event => followLink(event, id)}>
               {label}
-            </button>
+            </a>
           ))}
           <button type="button" className="rounded-full border border-white/10 py-2 text-sm text-white" onClick={() => { setMobileOpen(false); setActiveView('poc'); }}>
             Sign in

@@ -1,0 +1,169 @@
+.demo-dialog {
+  box-sizing: border-box;
+  width: min(512px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow-y: auto;
+  padding: clamp(20px, 5vw, 32px);
+  border: 1px solid #282e47;
+  border-radius: 24px;
+  background: radial-gradient(ellipse 76% 39% at 50% 2%, #181d47 35%, transparent 100%), #0f1225;
+  color: #fff;
+  color-scheme: dark;
+  box-shadow: 0 28px 68px #0005;
+  font: 400 14px/1.5 Geist, sans-serif;
+  overscroll-behavior: contain;
+}
+
+.demo-dialog::backdrop {
+  background: radial-gradient(ellipse 22% 18% at 79% 6%, #0d132b, transparent), #090b18;
+}
+
+body:has(.demo-dialog[open]) {
+  overflow: hidden;
+}
+
+.demo-dialog-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 23px;
+}
+
+.demo-dialog-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #c4ff2f;
+  color: #142000;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.demo-dialog-eyebrow::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.demo-dialog-close {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border: 1px solid #292e47;
+  border-radius: 50%;
+  background: #1d2239;
+  color: #a1a8b8;
+}
+
+.demo-dialog-close:hover {
+  color: #fff;
+  background: #272e4b;
+}
+
+.demo-dialog h2 {
+  margin: 0 0 9px;
+  font: 700 clamp(23px, 6vw, 28px)/1.25 Geist, sans-serif;
+  letter-spacing: -.025em;
+}
+
+.demo-dialog-description {
+  margin: 0 0 24px;
+  color: #9da4b3;
+}
+
+.demo-form {
+  display: grid;
+  gap: 15px;
+}
+
+.demo-field {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  color: #9da4b3;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.demo-field-control {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.demo-field-control :is(input, select) {
+  display: block;
+  width: 100%;
+  height: 47px;
+  padding: 0 14px 0 44px;
+  border: 1px solid #282e47;
+  border-radius: 12px;
+  background: #161a2e;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.demo-field-control input::placeholder {
+  color: #71819a;
+  opacity: 1;
+}
+
+.demo-field-control select {
+  appearance: none;
+  padding-right: 34px;
+  text-overflow: ellipsis;
+}
+
+.demo-field-icon,
+.demo-field-chevron {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #71819a;
+}
+
+.demo-field-icon { left: 16px; }
+.demo-field-chevron { right: 14px; }
+.demo-field-control:focus-within .demo-field-icon { color: #a1a8b8; }
+
+.demo-field-control :is(input, select):focus {
+  outline: none;
+  border-color: #2d55f5;
+  box-shadow: 0 0 0 2px #2d55f54d;
+}
+
+.demo-dialog-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #2652ed;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.demo-dialog-submit:hover { background: #315df9; }
+
+.demo-dialog :is(button):focus-visible {
+  outline: 2px solid #8ca5ff;
+  outline-offset: 3px;
+}
