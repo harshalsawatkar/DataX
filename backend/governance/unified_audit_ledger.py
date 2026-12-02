@@ -6,6 +6,7 @@ Cryptographically tamper-evident audit ledger bridging all 4 core DataX pillars:
 2. MIGRATION: Schema mapping, Excel FMD transformations, BODS/S4 exports
 3. ML_GATE: Model certification, bias scans, data quality consensus runs
 4. AI_FIREWALL: Prompt injection detection, PII sanitization, egress blocks
+5. UDI_GOVERNANCE: MedTech UDI RECOVER reconciliation, GTIN trigger rules, PREVENT readiness stop-gates, HITL remediation sign-offs
 
 Each event forms an unbroken Merkle hash chain:
 sha256_curr = SHA256(sha256_prev | module | tenant_id | actor | action | payload_hash | timestamp)
@@ -36,7 +37,7 @@ except Exception:
 os.makedirs(_DATA_DIR, exist_ok=True)
 _SQLITE_AUDIT_DB = os.path.join(_DATA_DIR, "datax_unified_audit.db")
 
-VALID_MODULES = {"DB_ERP", "MIGRATION", "ML_GATE", "AI_FIREWALL"}
+VALID_MODULES = {"DB_ERP", "MIGRATION", "ML_GATE", "AI_FIREWALL", "UDI_GOVERNANCE"}
 GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000"
 
 

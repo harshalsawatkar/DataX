@@ -28,6 +28,7 @@ import NotFoundPage from '../../pages/NotFoundPage';
 import AiFirewallPage from '../../pages/AiFirewallPage';
 import MlCertificationPage from '../../pages/MlCertificationPage';
 import MappingStudioPage from '../../pages/MappingStudioPage';
+import UdiGovernancePage from '../../pages/UdiGovernancePage';
 
 function ScreenRenderer({ onBackToWebsite }) {
   const { currentScreen, navigateTo } = useNavigation();
@@ -245,6 +246,15 @@ function ScreenRenderer({ onBackToWebsite }) {
     case 'fmd-mapping':
       return (
         <MappingStudioPage 
+          onSwitchToMarketing={onBackToWebsite}
+        />
+      );
+
+    case 'udi-studio':
+    case 'udi-governance':
+    case 'udi':
+      return (
+        <UdiGovernancePage 
           onSwitchToMarketing={onBackToWebsite}
         />
       );
