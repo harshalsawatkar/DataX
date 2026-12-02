@@ -1,0 +1,90 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { API_BASE_URL, udiApi } from '../services/apiClient';
+import { resolveScreenFromLocation } from '../context/NavigationContext';
+import { getStudioRoute } from '../data/studioRoutes';
+import { DIRECTORY_SECTIONS } from '../components/common/navigate/PlatformDirectoryColumn';
+import { TEMPLATE_AUTOFILLS, getWorkflowTemplate } from '../data/workflowTemplates';
+import { UDI_PIPELINE_TEMPLATES, synthesizeUdiPipelineFromPrompt } from '../components/udi/UdiTemplateGallery';
+
+describe('UDI Regulatory Governance Studio Integration', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('builds correct UDI API URLs and request payloads', async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ status: 'success' }),
+    });
+
+    await udiApi.getWorkspace();
+    expect(fetch.mock.calls[0][0]).toBe(`${API_BASE_URL}/udi/workspace`);
+    expect(fetch.mock.calls[0][1].method).toBe('GET');
+
+    await udiApi.runRecover({ targetMarket: 'US_FDA' });
+    expect(fetch.mock.calls[1][0]).toBe(`${API_BASE_URL}/udi/recover/run`);
+    expect(fetch.mock.calls[1][1].method).toBe('POST');
+
+    await udiApi.runPreventGate({ targetMarket: 'EU_MDR', strictnessMode: 'STRICT' });
+    expect(fetch.mock.calls[2][0]).toBe(`${API_BASE_URL}/udi/prevent/gate`);
+    expect(fetch.mock.calls[2][1].method).toBe('POST');
+
+    await udiApi.decideRemediation({
+      exceptionId: 'EXC_123',
+      decision: 'APPROVE_GTIN_REISSUE',
+      justification: 'Verified change',
+    });
+    expect(fetch.mock.calls[3][0]).toBe(`${API_BASE_URL}/udi/remediation/decide`);
+    expect(fetch.mock.calls[3][1].method).toBe('POST');
+
+    expect(udiApi.getExportUrl('xlsx')).toBe(`${API_BASE_URL}/udi/export?format=xlsx`);
+    expect(udiApi.getExportUrl('csv')).toBe(`${API_BASE_URL}/udi/export?format=csv`);
+  });
+
+  it.each(['#udi-studio', '#udi-governance', '#udi'])('resolves %s to udi-studio', (hash) => {
+    vi.stubGlobal('window', { location: { hash, pathname: '/' } });
+    expect(resolveScreenFromLocation()).toBe('udi-studio');
+    expect(getStudioRoute('udi-studio').section).toBe('udi-studio');
+  });
+
+  it('registers UDI Governance Studio in PlatformDirectoryColumn', () => {
+    const ops = DIRECTORY_SECTIONS.find((s) => s.group === 'OPERATIONS');
+    expect(ops).toBeDefined();
+    const udiNav = ops.items.find((i) => i.screen === 'udi-studio');
+    expect(udiNav).toBeDefined();
+    expect(udiNav.label).toBe('UDI Governance Studio');
+  });
+
+  it('registers zero-mock-data UDI templates in workflowTemplates', () => {
+    const recover = TEMPLATE_AUTOFILLS.udi_recover_reconciliation;
+    const prevent = TEMPLATE_AUTOFILLS.udi_prevent_readiness;
+    expect(recover).toBeDefined();
+    expect(prevent).toBeDefined();
+    expect(recover.nodes[0].rowCount).toBe('');
+    expect(prevent.nodes[0].rowCount).toBe('');
+    expect(getWorkflowTemplate('udi_prevent_readiness').id).toBe('udi_prevent_readiness');
+    expect(getWorkflowTemplate('udi_recover_reconciliation').id).toBe('udi_recover_reconciliation');
+  });
+
+  it('provides the 2 PDF-specified UDI templates (RECOVER & PREVENT) and AI synthesizer with zero mock data', () => {
+    expect(UDI_PIPELINE_TEMPLATES.map((t) => t.id)).toEqual([
+      'udi_recover_reconciliation',
+      'udi_prevent_readiness',
+    ]);
+    expect(UDI_PIPELINE_TEMPLATES.map((t) => t.badge)).toEqual(['RECOVER', 'PREVENT']);
+
+    const drafted = synthesizeUdiPipelineFromPrompt('Reconcile FDA GUDID against SAP ERP');
+    expect(drafted.nodes.some((n) => n.config?.udiSourceType === 'ha_gudid')).toBe(true);
+    expect(drafted.nodes.some((n) => n.config?.udiSourceType === 'sap_erp')).toBe(true);
+    expect(drafted.mode).toBe('recover');
+
+    const prevDraft = synthesizeUdiPipelineFromPrompt('Validate IFU PDF against True North stop-gate');
+    expect(prevDraft.nodes.some((n) => n.config?.udiSourceType === 'ifu_pdf')).toBe(true);
+    expect(prevDraft.mode).toBe('prevent');
+  });
+});

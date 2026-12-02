@@ -16,6 +16,9 @@ const SCREEN_TITLES = {
   'ml-gate': 'ML & LLM Fine-Tuning Dataset Certification',
   'mapping-studio': 'Schema & Migration Studio',
   'migration-studio': 'Schema & Migration Studio',
+  'udi-studio': 'UDI Regulatory Governance Studio',
+  'udi-governance': 'UDI Regulatory Governance Studio',
+  udi: 'UDI Regulatory Governance Studio',
   canvas: 'CleanFlow Studio Visual Canvas',
   'workflow-builder': 'CleanFlow Studio Visual Canvas',
   'rules-table': 'Rule Engine & AST Validator',
@@ -45,6 +48,8 @@ const SCREEN_TITLES = {
 const NavigationContext = createContext(null);
 const SCREEN_ALIASES = {
   'migration-studio': 'mapping-studio',
+  'udi-governance': 'udi-studio',
+  udi: 'udi-studio',
   threads: 'workflows',
   'start-thread': 'start-workflow',
   'new-thread': 'new-workflow',
