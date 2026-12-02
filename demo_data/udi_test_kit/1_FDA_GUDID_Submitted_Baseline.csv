@@ -1,0 +1,5 @@
+GTIN,MATNR,CatalogNumber,ModelNumber,PackagingLevel,PackageQuantity,UOM,Market,BrandName,DeviceDescription,Sterile,SterilizationMethod,SingleUse,LatexIndicator,MRISafety,GMDNCode,RxOTC,StorageConditions,CommercialStatus
+00840123400017,MAT-1001,CAT-CV-101,CF-3018,EACH,1,EA,US_FDA,CardioFlex Stent,Coronary Drug-Eluting Stent 3.0x18mm,true,EtO,true,false,MR Conditional,47772,RX,Store 15-25C,In Commercial Distribution
+00840123400024,MAT-1002,CAT-CV-102,SC-6F,EACH,1,EA,US_FDA,SurgiCath 6F,Coronary Guide Catheter 6F,false,None,true,false,MR Safe,35123,RX,Store 15-30C,In Commercial Distribution
+00840123400031,MAT-1003,CAT-OR-201,OL-BSK,BOX,5,BX,US_FDA,OrthoLock Kit,Titanium Bone Screw Kit,true,Gamma,true,false,MR Conditional,46651,RX,Dry Room Temp,In Commercial Distribution
+00840123400055,MAT-1005,CAT-LG-401,LV-2022,EACH,1,EA,US_FDA,LegacyVasc Balloon,Legacy Angioplasty Balloon,true,EtO,true,false,MR Safe,35100,RX,Store 15-25C,In Commercial Distribution

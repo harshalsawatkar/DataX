@@ -1,0 +1,6 @@
+GTIN,MATNR,CatalogNumber,ModelNumber,PackagingLevel,PackageQuantity,UOM,Market,BrandName,DeviceDescription,Sterile,SterilizationMethod,SingleUse,LatexIndicator,MRISafety,GMDNCode,RxOTC,StorageConditions,CommercialStatus
+00840123400017,MAT-1001,CAT-CV-101,CF-3018,EACH,1,EA,US_FDA,CardioFlex Stent,Coronary Drug-Eluting Stent 3.0x18mm,true,EtO,true,false,MR Conditional,47772,RX,Store 15-25C,In Commercial Distribution
+00840123400024,MAT-1002,CAT-CV-102,SC-6F,EACH,1,EA,US_FDA,SurgiCath 6F,Coronary Guide Catheter 6F,true,EtO,true,false,MR Safe,35123,RX,Store 15-30C,In Commercial Distribution
+00840123400031,MAT-1003,CAT-OR-201,OL-BSK,BOX,10,BX,US_FDA,OrthoLock Kit,Titanium Bone Screw Kit,true,Gamma,true,false,MR Conditional,46651,RX,Dry Room Temp,In Commercial Distribution
+00840123400048,MAT-1004,CAT-NE-301,NS-TC1,EACH,1,EA,US_FDA,NeuroShield Clip,Intracranial Titanium Clip,false,None,true,false,MR Safe,44012,RX,Store 15-25C,In Commercial Distribution
+00840123400063,MAT-1006,CAT-DF-501,VS-CP1,EACH,1,EA,US_FDA,VascuSeal Patch,Vascular Closure Patch,true,EtO,true,false,MR Safe,999,RX,Store 15-25C,In Commercial Distribution

@@ -1341,12 +1341,17 @@ def run_udi_prevent_gate(
         cat = primary.get("catalog_number", "")
         model = primary.get("model_number", "")
 
-        # Match relevant IFU PDF documents (either referenced by GTIN/Catalog/Model or single workspace IFU)
+        # Match relevant IFU PDF documents (referenced by GTIN/Catalog/Model; only fallback if IFU is generic with no explicit refs)
         merged_ifu_claims: Dict[str, Dict[str, Any]] = {}
         matched_ifu_files: List[str] = []
         for ifu in ifu_docs:
-            refs = set(ifu.get("referenced_gtins", [])) | set(ifu.get("referenced_identifiers", []))
-            if (gtin and gtin in refs) or (cat and cat in refs) or (model and model in refs) or len(ifu_docs) == 1:
+            refs = {str(r).strip().upper() for r in (ifu.get("referenced_gtins", []) + ifu.get("referenced_identifiers", [])) if str(r).strip()}
+            is_direct_match = (
+                (gtin and gtin.upper() in refs)
+                or (cat and cat.upper() in refs)
+                or (model and model.upper() in refs)
+            )
+            if is_direct_match or (not refs and len(ifu_docs) == 1):
                 matched_ifu_files.append(ifu["filename"])
                 for k, v in (ifu.get("claims") or {}).items():
                     merged_ifu_claims.setdefault(k, v)

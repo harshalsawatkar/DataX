@@ -1,0 +1,15 @@
+# Instructions for Use (IFU) - NeuroShield Clip
+
+Catalog REF CAT-NE-301 / Primary UDI-DI 00840123400048 / Model NS-TC1
+
+## Sterility & Reprocessing
+This device is supplied sterile by Gamma irradiation. Single-use only. Do not resterilize.
+
+## Warnings & Precautions
+Caution: This product contains natural rubber latex which may cause allergic reactions.
+
+## MRI Safety Information
+MR Conditional up to 3.0 Tesla static magnetic field.
+
+## Storage Conditions
+Store in a cool, dry place between 15C and 25C.
