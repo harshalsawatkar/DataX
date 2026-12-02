@@ -1,0 +1,192 @@
+.security-page {
+  --security-navy: #0c1120;
+  --security-border: #252d46;
+  --security-muted: #a6aec2;
+  background: var(--security-navy);
+  color: #fff;
+  font-family: Geist, sans-serif;
+  letter-spacing: normal;
+}
+
+.security-container {
+  width: min(1152px, calc(100% - 48px));
+  margin-inline: auto;
+}
+
+.security-intro {
+  background:
+    radial-gradient(ellipse 38% 15% at 50% 0%, #283c9380, transparent),
+    linear-gradient(#181d44, #0c1120 20%, #0c1120 40%, #121b43);
+}
+
+.security-hero {
+  padding-block: clamp(128px, 12vw, 176px) clamp(72px, 11vw, 156px);
+  text-align: center;
+}
+
+.security-hero h1 {
+  margin: 18px auto 20px;
+  font-size: clamp(42px, 5vw, 64px);
+}
+
+.security-hero p,
+.security-cta p {
+  max-width: 500px;
+  margin: 0 auto;
+  color: var(--security-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.security-topics,
+.security-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.security-topics {
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.security-topics a,
+.security-chips li {
+  padding: 6px 13px;
+  border: 1px solid var(--security-border);
+  border-radius: 999px;
+  background: #171d30;
+  color: #fff;
+  font-size: 12px;
+}
+
+.security-topics a:hover,
+.security-topics a[aria-current] {
+  border-color: #2d55f5;
+  background: #2d55f5;
+}
+
+.security-band {
+  padding-block: clamp(58px, 6.5vw, 94px);
+  scroll-margin-top: 88px;
+}
+
+.security-intro .security-band { padding-top: 0; }
+
+.security-page h2 {
+  max-width: 900px;
+  font-family: Geist, sans-serif;
+  font-size: clamp(34px, 4.1vw, 56px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -.045em;
+}
+
+.security-intro h2 { max-width: 760px; font-size: clamp(34px, 3.7vw, 48px); }
+
+.security-section-lead {
+  max-width: 650px;
+  margin-top: 18px;
+  color: var(--security-muted);
+  font-size: clamp(15px, 1.3vw, 18px);
+  line-height: 1.55;
+}
+
+.security-flow {
+  display: grid;
+  align-items: center;
+  gap: 16px;
+  margin-top: 48px;
+}
+
+.security-panel {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--security-border);
+  border-radius: 20px;
+  background: #151a2f;
+  overflow-wrap: anywhere;
+}
+
+.security-flow-gateway {
+  border-color: #2d55f5;
+  background: linear-gradient(#192859, #192756 60%, #151b31);
+  box-shadow: 0 0 0 4px #2d55f519;
+}
+
+.security-flow-arrow {
+  display: grid;
+  place-items: center;
+  color: #8892ae;
+}
+
+.security-page h3 { font-size: 16px; font-weight: 600; letter-spacing: -.02em; }
+.security-panel p { margin-top: 5px; color: var(--security-muted); font-size: 13px; line-height: 1.55; }
+.security-flow .security-chips { margin-top: 12px; gap: 6px; }
+.security-flow .security-chips li { padding: 2px 9px; background: var(--security-navy); }
+
+.security-example { margin-top: 16px; }
+.security-example-grid,
+.security-policy,
+.security-control-grid,
+.security-audit-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.security-example .security-panel { padding: 22px; }
+.security-example h3 { color: var(--security-muted); font-size: 13px; font-weight: 500; }
+.security-example .security-panel p { margin-top: 12px; color: #f1f3fb; font-size: 15px; }
+.security-example :is(mark, code) { padding: 1px 5px; border-radius: 5px; font: inherit; }
+.security-example mark { background: #60382f; color: #ffc19e; }
+.security-example code { background: #243367; color: #c7d4ff; }
+
+.security-example figcaption,
+.security-note {
+  margin-top: 12px;
+  color: #a0a9bf;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.security-policy { margin-top: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.security-policy li { padding: 16px; border-radius: 16px; background: #131a37; }
+.security-policy span { display: block; color: var(--security-muted); font-size: 13px; }
+.security-policy strong { display: block; margin-top: 2px; font-size: 16px; font-weight: 600; }
+
+.security-access { background: #fff; color: #0b1120; }
+.security-access .security-section-lead,
+.security-control p { color: #49536a; }
+.security-control-grid { margin-top: 48px; gap: 20px; }
+.security-control { padding: clamp(20px, 2vw, 28px); border: 1px solid #dfe4ef; border-radius: 24px; }
+.security-control-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 12px; background: #ebefff; color: #2d55f5; }
+.security-control h3::before { content: ''; display: block; width: 32px; height: 3px; margin: 14px 0; border-radius: 999px; background: #2d55f5; }
+.security-control h3 { font-size: 18px; }
+.security-control p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; }
+
+.security-audit { background: linear-gradient(#0c1120, #131c44); }
+.security-audit-grid { align-items: center; gap: clamp(28px, 5vw, 58px); }
+.security-checks { display: grid; gap: 16px; margin: 24px 0; color: var(--security-muted); font-size: 15px; }
+.security-checks li { display: flex; align-items: flex-start; gap: 12px; }
+.security-checks svg { margin-top: 2px; flex: none; color: #d4ff3a; }
+.security-evidence-chips { margin-top: 28px; }
+.security-ledger { padding: clamp(16px, 2vw, 24px); }
+.security-ledger li { position: relative; padding: 16px 18px; border: 1px solid var(--security-border); border-radius: 16px; background: var(--security-navy); }
+.security-ledger li + li { margin-top: 26px; }
+.security-ledger li + li::before { content: ''; position: absolute; left: 28px; bottom: 100%; height: 26px; border-left: 2px dashed #2d55f5; }
+.security-ledger li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; margin-bottom: 6px; font-size: 13px; }
+.security-ledger li span { color: var(--security-muted); }
+.security-ledger li p { margin-top: 0; }
+.security-ledger .security-ledger-flagged { background: #262032; border-color: #d65025; }
+.security-ledger-flagged strong { color: #ffa879; }
+
+.security-cta { padding-block: clamp(64px, 6vw, 88px); text-align: center; }
+.security-cta h2 { margin: 0 auto 14px; font-size: clamp(30px, 3.2vw, 40px); }
+.security-cta .landing-demo-button { margin-top: 18px; }
+
+@media (min-width: 768px) {
+  .security-flow { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.25fr) auto minmax(0, 1fr); }
+  .security-example-grid, .security-audit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .security-policy { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .security-control-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
