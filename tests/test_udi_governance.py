@@ -410,3 +410,22 @@ def test_unified_full_audit_and_evaluation_sample_kit():
     assert audit["prevent"]["overall_verdict"] == "HARD_BLOCK"
     assert audit["audit_summary"]["gtin_reissue_count"] >= 2
     assert audit["audit_summary"]["prevent_verdict"] == "HARD_BLOCK"
+
+    # Save snapshot to Audit History, reset workspace (+ New Audit), verify history preserved & restore works
+    saved = udi.save_udi_audit_snapshot(tid, name="Q4 NeuroShield Audit")
+    snap_id = saved["snapshot"]["snapshot_id"]
+    assert saved["snapshot"]["name"] == "Q4 NeuroShield Audit"
+    assert len(saved["workspace"]["audit_history"]) == 1
+
+    cleared = udi.reset_udi_workspace(tid)
+    assert cleared["workspace"]["sources"] == []
+    assert cleared["workspace"]["last_recover_run"] is None
+    assert cleared["workspace"]["last_prevent_run"] is None
+    assert len(cleared["workspace"]["audit_history"]) == 1  # History preserved across New Audit!
+
+    restored = udi.restore_udi_audit_snapshot(tid, snap_id)
+    assert len(restored["workspace"]["sources"]) == 3
+    assert restored["workspace"]["last_recover_run"]["total_discrepancies"] == audit["recover"]["total_discrepancies"]
+
+    deleted = udi.delete_udi_audit_snapshot(tid, snap_id)
+    assert deleted["workspace"]["audit_history"] == []

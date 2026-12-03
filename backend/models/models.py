@@ -327,3 +327,11 @@ class UdiSampleKitRequest(BaseModel):
     actor: str = "Regulatory Data Steward"
     role: str = "Regulatory Data Steward"
     tenantId: Optional[str] = None
+
+
+class UdiSaveHistoryRequest(BaseModel):
+    name: Optional[str] = None
+    notes: Optional[str] = ""
+    actor: str = "Regulatory Data Steward"
+    role: str = "Regulatory Data Steward"
+    tenantId: Optional[str] = None

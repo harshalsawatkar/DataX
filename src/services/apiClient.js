@@ -189,6 +189,12 @@ export const udiApi = {
     apiRequest('/udi/audit/run', { method: 'POST', body: payload, timeoutMs: 90000 }),
   loadSampleKit: (payload = {}) =>
     apiRequest('/udi/sample-kit/load', { method: 'POST', body: payload, timeoutMs: 60000 }),
+  saveHistory: (payload = {}) =>
+    apiRequest('/udi/history/save', { method: 'POST', body: payload }),
+  restoreHistory: (snapshotId, payload = {}) =>
+    apiRequest(`/udi/history/${encodeURIComponent(snapshotId)}/restore`, { method: 'POST', body: payload }),
+  deleteHistory: (snapshotId) =>
+    apiRequest(`/udi/history/${encodeURIComponent(snapshotId)}`, { method: 'DELETE' }),
   decideRemediation: (payload) =>
     apiRequest('/udi/remediation/decide', { method: 'POST', body: payload }),
   draftJustification: (payload) =>
