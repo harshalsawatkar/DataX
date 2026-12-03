@@ -81,6 +81,8 @@ from models import (
     UdiRulesUpdateRequest,
     UdiRuleSynthesizeRequest,
     UdiDraftJustificationRequest,
+    UdiFullAuditRequest,
+    UdiSampleKitRequest,
 )
 from vault import (
     load_threads,
@@ -3410,6 +3412,46 @@ def api_udi_prevent_gate(request: Request, req: Optional[UdiPreventGateRequest] 
             node_ai_configs=req.nodeAiConfigs if req else None,
             actor=req.actor if req else "Regulatory Data Steward",
         )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/udi/audit/run")
+@app.post("/api/udi/audit/run")
+def api_udi_full_audit(request: Request, req: Optional[UdiFullAuditRequest] = None):
+    tid = _resolve_fmd_tenant(request, req.tenantId if req else None)
+    role = _resolve_fmd_role(request, req.role if req else None)
+    try:
+        return udi_governance_engine.run_udi_full_audit(
+            tid=tid,
+            target_market=req.targetMarket if req else "ALL",
+            prevent_market=req.preventMarket if req else "US_FDA",
+            strictness_mode=req.strictnessMode if req else "STRICT",
+            fuzzy_threshold=req.fuzzyThreshold if req else 0.86,
+            ai_mode=req.aiMode if req else "smart_auto",
+            ai_confidence_threshold=req.aiConfidenceThreshold if req else 0.85,
+            node_ai_configs=req.nodeAiConfigs if req else None,
+            actor=req.actor if req else "Regulatory Data Steward",
+            role=role,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/udi/sample-kit/load")
+@app.post("/api/udi/sample-kit/load")
+def api_udi_load_sample_kit(request: Request, req: Optional[UdiSampleKitRequest] = None):
+    tid = _resolve_fmd_tenant(request, req.tenantId if req else None)
+    role = _resolve_fmd_role(request, req.role if req else None)
+    try:
+        return udi_governance_engine.load_udi_sample_kit(
+            tid=tid,
+            ai_mode=req.aiMode if req else "smart_auto",
+            actor=req.actor if req else "Regulatory Data Steward",
+            role=role,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

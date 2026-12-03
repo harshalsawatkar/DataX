@@ -1042,6 +1042,7 @@ def get_udi_workspace(tid: str) -> Dict[str, Any]:
         "ifu_documents": ifu_summary,
         "record_counts_by_source": counts_by_type,
         "total_structured_records": sum(counts_by_type.values()),
+        "is_sample_kit_loaded": bool(bucket.get("is_sample_kit_loaded", False)),
         "decision_rules": bucket.get("decision_rules", []),
         "true_north_matrix": bucket.get("true_north_matrix", []),
         "last_recover_run": bucket.get("last_recover_run"),
@@ -2452,6 +2453,150 @@ def draft_udi_remediation_justification(
             "llm_cached": llm_meta["cached"],
             "llm_fallback_reason": llm_meta["fallback_reason"],
         },
+    }
+
+
+# -----------------------------------------------------------------------------
+# Unified Full UDI Governance Audit (Slide 6: RECOVER + PREVENT) & Sample Kit
+# -----------------------------------------------------------------------------
+def run_udi_full_audit(
+    tid: str,
+    target_market: Optional[str] = "ALL",
+    prevent_market: str = "US_FDA",
+    strictness_mode: str = "STRICT",
+    fuzzy_threshold: float = 0.86,
+    ai_mode: str = "smart_auto",
+    ai_confidence_threshold: float = 0.85,
+    node_ai_configs: Optional[Dict[str, Dict[str, Any]]] = None,
+    actor: str = "Regulatory Data Steward",
+    role: str = "Regulatory Data Steward",
+) -> Dict[str, Any]:
+    """Execute the unified Slide 6 UDI Governance pipeline (RECOVER + PREVENT) in a single call."""
+    store = _load_store()
+    bucket = _get_tenant_bucket(store, tid)
+    sources = bucket.get("sources", [])
+    if not sources:
+        raise ValueError("Upload at least one UDI source extract (Health Authority, SAP ERP, Veeva RIM, or PLM) before running the audit.")
+
+    has_internal = any(s.get("source_type") != "ha_gudid" for s in sources)
+
+    recover_res = run_udi_recover_reconciliation(
+        tid=tid,
+        target_market=target_market,
+        fuzzy_threshold=fuzzy_threshold,
+        ai_mode=ai_mode,
+        ai_confidence_threshold=ai_confidence_threshold,
+        node_ai_configs=node_ai_configs,
+        actor=actor,
+        role=role,
+    )
+
+    prevent_res: Optional[Dict[str, Any]] = None
+    if has_internal:
+        prevent_res = run_udi_prevent_gate(
+            tid=tid,
+            target_market=prevent_market or "US_FDA",
+            strictness_mode=strictness_mode,
+            ai_mode=ai_mode,
+            ai_confidence_threshold=ai_confidence_threshold,
+            node_ai_configs=node_ai_configs,
+            actor=actor,
+        )
+
+    ws = get_udi_workspace(tid)
+    return {
+        "status": "success",
+        "recover": recover_res,
+        "prevent": prevent_res,
+        "audit_summary": {
+            "total_entities": recover_res.get("total_matched_entities", 0),
+            "total_discrepancies": recover_res.get("total_discrepancies", 0),
+            "open_discrepancies": recover_res.get("open_discrepancies", 0),
+            "gtin_reissue_count": recover_res.get("gtin_reissue_count", 0),
+            "open_exposure_usd": recover_res.get("open_exposure_usd", recover_res.get("estimated_rework_exposure_usd", 0)),
+            "prevent_verdict": prevent_res.get("overall_verdict") if prevent_res else "NOT_APPLICABLE",
+            "readiness_score_pct": prevent_res.get("readiness_score_pct") if prevent_res else None,
+            "ai_route_decision": (recover_res.get("ai_telemetry") or {}).get("route_decision"),
+        },
+        "workspace": ws,
+    }
+
+
+def _find_sample_kit_dir() -> Optional[str]:
+    candidates = [
+        os.path.join(os.path.dirname(_BACKEND_DIR), "demo_data", "udi_test_kit"),
+        os.path.join(_BACKEND_DIR, "demo_data", "udi_test_kit"),
+        os.path.join(os.getcwd(), "demo_data", "udi_test_kit"),
+    ]
+    for path in candidates:
+        if os.path.isdir(path):
+            return path
+    return None
+
+
+def load_udi_sample_kit(
+    tid: str,
+    ai_mode: str = "smart_auto",
+    actor: str = "Regulatory Data Steward",
+    role: str = "Regulatory Data Steward",
+) -> Dict[str, Any]:
+    """Load the 4-file Evaluation Sample MedTech Kit explicitly labeled as demonstration data."""
+    _assert_write_role(role)
+    kit_dir = _find_sample_kit_dir()
+    if not kit_dir:
+        raise ValueError("Evaluation Sample MedTech Kit directory (demo_data/udi_test_kit) was not found on server.")
+
+    kit_manifest = [
+        ("ha_gudid", "1_FDA_GUDID_Submitted_Baseline.csv"),
+        ("sap_erp", "2_SAP_ERP_Material_Master.csv"),
+        ("veeva_rim", "3_Veeva_RIM_Product_Extract.csv"),
+        ("ifu_pdf", "4_NeuroShield_IFU_Labeling.txt"),
+    ]
+
+    # Reset workspace cleanly first so repeated loads never duplicate records
+    reset_udi_workspace(tid=tid, actor=actor, role=role)
+
+    loaded_files: List[Dict[str, str]] = []
+    for source_type, fname in kit_manifest:
+        fpath = os.path.join(kit_dir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        with open(fpath, "rb") as fh:
+            b64 = base64.b64encode(fh.read()).decode("ascii")
+        upload_udi_source(
+            tid=tid,
+            source_type=source_type,
+            file_name=fname,
+            content_base64=b64,
+            ai_mode=ai_mode,
+            actor=actor,
+            role=role,
+        )
+        loaded_files.append({"source_type": source_type, "filename": fname})
+
+    if not loaded_files:
+        raise ValueError("No sample kit files were found inside demo_data/udi_test_kit.")
+
+    store = _load_store()
+    bucket = _get_tenant_bucket(store, tid)
+    bucket["is_sample_kit_loaded"] = True
+    bucket["updated_at"] = _now_iso()
+    _save_store(store)
+
+    append_unified_audit_event(
+        module="UDI_GOVERNANCE",
+        action="LOAD_EVALUATION_SAMPLE_KIT",
+        actor=actor,
+        payload={"is_sample_kit": True, "files": [f["filename"] for f in loaded_files]},
+        tenant_id=_sanitize_tenant_id(tid),
+    )
+
+    return {
+        "status": "success",
+        "is_sample_kit": True,
+        "notice": "Evaluation Sample MedTech Kit loaded (synthetic demonstration data — replace with your own extracts for live audits).",
+        "loaded_files": loaded_files,
+        "workspace": get_udi_workspace(tid),
     }
 
 

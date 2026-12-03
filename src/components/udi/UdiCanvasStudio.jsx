@@ -54,6 +54,7 @@ export default function UdiCanvasStudio({
   onEdgesChange,
   onApplyAiDraft,
   onOpenTemplateGallery,
+  onSwitchToBusinessView,
   workspace,
   activeRole,
   onRoleChange,
@@ -473,6 +474,16 @@ export default function UdiCanvasStudio({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onSwitchToBusinessView && (
+            <button
+              type="button"
+              onClick={onSwitchToBusinessView}
+              className="px-3 py-1.5 rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#2D55F5] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              title="Switch to clean 3-step Business Steward Workbench"
+            >
+              <span>Business View</span>
+            </button>
+          )}
           {/* Global Smart AI Mode Toggle */}
           <div
             className="inline-flex items-center rounded-full border border-purple-200 dark:border-purple-500/30 bg-purple-50/70 dark:bg-purple-950/30 p-0.5"

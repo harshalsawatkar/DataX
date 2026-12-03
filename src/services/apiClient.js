@@ -185,6 +185,10 @@ export const udiApi = {
     apiRequest('/udi/recover/run', { method: 'POST', body: payload, timeoutMs: 60000 }),
   runPreventGate: (payload = {}) =>
     apiRequest('/udi/prevent/gate', { method: 'POST', body: payload, timeoutMs: 60000 }),
+  runFullAudit: (payload = {}) =>
+    apiRequest('/udi/audit/run', { method: 'POST', body: payload, timeoutMs: 90000 }),
+  loadSampleKit: (payload = {}) =>
+    apiRequest('/udi/sample-kit/load', { method: 'POST', body: payload, timeoutMs: 60000 }),
   decideRemediation: (payload) =>
     apiRequest('/udi/remediation/decide', { method: 'POST', body: payload }),
   draftJustification: (payload) =>

@@ -1,17 +1,26 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ArrowLeft, Briefcase, GitBranch, Sparkles, ShieldCheck } from 'lucide-react';
 import { useNavigation } from '../context/NavigationContext';
 import { useToast } from '../context/ToastContext';
 import { udiApi } from '../services/apiClient';
 import UdiTemplateGallery from '../components/udi/UdiTemplateGallery';
+import UdiBusinessWorkbench from '../components/udi/UdiBusinessWorkbench';
 import UdiCanvasStudio from '../components/udi/UdiCanvasStudio';
 import UdiTelemetryDrawer from '../components/udi/UdiTelemetryDrawer';
+
+const UDI_ROLES = [
+  'Compliance Controller',
+  'Regulatory Data Steward',
+  'Lead Data Engineer',
+  'Read-Only Auditor',
+];
 
 export default function UdiGovernancePage() {
   const { navigateTo } = useNavigation();
   const toast = useToast();
 
-  const [viewMode, setViewMode] = useState('gallery'); // 'gallery' | 'canvas'
-  const [pipelineName, setPipelineName] = useState('UDI Governance Pipeline');
+  const [viewMode, setViewMode] = useState('gallery'); // 'gallery' | 'business' | 'canvas'
+  const [pipelineName, setPipelineName] = useState('Full UDI Governance Lifecycle (RECOVER + PREVENT)');
   const [nodes, setNodes] = useState([]);
   const [edges, setEdges] = useState([]);
   const [activeConfigNodeId, setActiveConfigNodeId] = useState(null);
@@ -50,11 +59,11 @@ export default function UdiGovernancePage() {
     setNodes((tmpl.nodes || []).map((n) => ({ ...n, config: { ...(n.config || {}) } })));
     setEdges((tmpl.edges || []).map((e) => ({ ...e })));
     setTelemetryTab(tmpl.mode === 'prevent' ? 'prevent' : 'recover');
-    setViewMode('canvas');
+    setViewMode('business');
     setIsTelemetryOpen(false);
     toast.success(
-      `Opened "${tmpl.name}". Click any upload node to attach your GUDID, SAP, Veeva, PLM, or IFU files.`,
-      'Template Loaded'
+      `Opened "${tmpl.name}" in Business View. Drop your UDI files or load the Sample Evaluation Kit to begin.`,
+      'Workspace Ready'
     );
   };
 
@@ -299,6 +308,83 @@ export default function UdiGovernancePage() {
     }
   };
 
+  const handleRunFullAudit = async () => {
+    setBusyAction('full_audit');
+    try {
+      const nodeAiConfigs = {};
+      for (const n of nodes) {
+        nodeAiConfigs[n.id] = {
+          nodeType: n.type,
+          title: n.title,
+          aiEnabled: n.config?.aiEnabled !== false,
+          aiMode: n.config?.aiMode || globalAiMode || 'smart_auto',
+          aiConfidenceThreshold: Number(n.config?.aiConfidenceThreshold ?? 0.85),
+        };
+      }
+      const res = await udiApi.runFullAudit({
+        targetMarket: 'ALL',
+        preventMarket: 'US_FDA',
+        strictnessMode: 'STRICT',
+        fuzzyThreshold: 0.86,
+        aiMode: globalAiMode,
+        aiConfidenceThreshold: 0.85,
+        nodeAiConfigs,
+        actor: 'Regulatory Data Steward',
+        role: activeRole,
+      });
+      if (res?.workspace) {
+        setWorkspace(res.workspace);
+      } else {
+        await loadWorkspace();
+      }
+      const sum = res?.audit_summary || {};
+      toast.success(
+        `Full Audit complete: ${sum.total_discrepancies ?? 0} discrepancies (${sum.gtin_reissue_count ?? 0} GTIN re-issues) · PREVENT: ${sum.prevent_verdict || 'N/A'}.`,
+        'Full UDI Audit Complete'
+      );
+    } catch (err) {
+      toast.error(err.message || 'Full UDI audit failed.', 'Audit Error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleLoadSampleKit = async () => {
+    setBusyAction('sample_kit');
+    try {
+      const res = await udiApi.loadSampleKit({
+        aiMode: globalAiMode,
+        actor: 'Regulatory Data Steward',
+        role: activeRole,
+      });
+      setWorkspace(res.workspace);
+      toast.info(
+        'Loaded 4-file Evaluation Sample MedTech Kit (synthetic demonstration data). Click "Run Full UDI Audit" to inspect.',
+        'Evaluation Sample Kit Loaded'
+      );
+    } catch (err) {
+      toast.error(err.message || 'Failed to load Evaluation Sample Kit.', 'Sample Kit Error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleResetWorkspace = async () => {
+    setBusyAction('reset');
+    try {
+      const res = await udiApi.resetWorkspace({
+        actor: 'Regulatory Data Steward',
+        role: activeRole,
+      });
+      setWorkspace(res.workspace);
+      toast.info('Workspace cleared. Drop your own UDI extracts to start a fresh audit.', 'Workspace Cleared');
+    } catch (err) {
+      toast.error(err.message || 'Failed to clear workspace.', 'Reset Error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   return (
     <>
       {viewMode === 'gallery' ? (
@@ -308,6 +394,93 @@ export default function UdiGovernancePage() {
           onBuildWithAi={handleBuildWithAi}
           onBackToWorkflows={() => navigateTo('workflows')}
         />
+      ) : viewMode === 'business' ? (
+        <div className="h-[var(--studio-content-height,calc(100vh-4rem))] w-full flex flex-col overflow-hidden bg-[#F8FAFC] dark:bg-[#0E1015] font-sans">
+          {/* Clean Top Mode Bar */}
+          <div className="w-full bg-white dark:bg-[#18181C] border-b border-[#E3E6EE] dark:border-white/[0.08] px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 z-30">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('gallery')}
+                className="w-8 h-8 rounded-full border border-[#E3E6EE] dark:border-white/[0.1] hover:bg-slate-50 flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
+                title="Back to UDI Templates"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-[#0A0F1F] dark:text-white truncate">
+                  {pipelineName}
+                </h2>
+              </div>
+            </div>
+
+            {/* Segmented Mode Switcher: Business View | Pipeline Architect */}
+            <div className="inline-flex items-center rounded-full bg-slate-100 dark:bg-white/10 p-0.5 border border-slate-200 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setViewMode('business')}
+                className="px-3.5 py-1 rounded-full text-xs font-bold bg-white dark:bg-[#18181C] text-[#2D55F5] shadow-2xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Briefcase className="w-3.5 h-3.5" />
+                Business View
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('canvas')}
+                className="px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                Pipeline Architect
+              </button>
+            </div>
+
+            {/* Compact Right Controls */}
+            <div className="flex items-center gap-2 text-xs">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-purple-200 bg-purple-50/70 dark:bg-purple-950/30 text-purple-900 dark:text-purple-200">
+                <Sparkles className="w-3.5 h-3.5 text-[#6D28D9]" />
+                <select
+                  value={globalAiMode}
+                  onChange={(e) => setGlobalAiMode(e.target.value)}
+                  className="bg-transparent font-semibold text-[11px] focus:outline-none cursor-pointer"
+                  title="Smart AI Execution Mode"
+                >
+                  <option value="smart_auto">Smart Auto AI</option>
+                  <option value="deterministic">Deterministic</option>
+                  <option value="deep_llm">Deep AI (LLM)</option>
+                </select>
+              </div>
+              <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#18181C]">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#2D55F5]" />
+                <select
+                  value={activeRole}
+                  onChange={(e) => setActiveRole(e.target.value)}
+                  className="bg-transparent font-semibold text-[11px] focus:outline-none cursor-pointer"
+                >
+                  {UDI_ROLES.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <UdiBusinessWorkbench
+            workspace={workspace}
+            activeRole={activeRole}
+            globalAiMode={globalAiMode}
+            busyAction={busyAction}
+            onUploadUdiFile={handleUploadUdiFile}
+            onDeleteUdiSource={handleDeleteUdiSource}
+            onResetWorkspace={handleResetWorkspace}
+            onLoadSampleKit={handleLoadSampleKit}
+            onRunFullAudit={handleRunFullAudit}
+            onDecideRemediation={handleDecideRemediation}
+            onDraftJustification={handleDraftJustification}
+            onSaveRules={handleSaveRules}
+            onSynthesizeRule={handleSynthesizeRule}
+            onVerifyChain={handleVerifyChain}
+          />
+        </div>
       ) : (
         <div className="h-[var(--studio-content-height,calc(100vh-4rem))] w-full flex flex-col overflow-hidden bg-[#F8FAFC] dark:bg-[#0E1015] font-sans">
           <UdiCanvasStudio
@@ -318,6 +491,7 @@ export default function UdiGovernancePage() {
             onEdgesChange={setEdges}
             onApplyAiDraft={handleBuildWithAi}
             onOpenTemplateGallery={() => setViewMode('gallery')}
+            onSwitchToBusinessView={() => setViewMode('business')}
             workspace={workspace}
             activeRole={activeRole}
             onRoleChange={setActiveRole}

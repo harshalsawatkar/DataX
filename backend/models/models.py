@@ -307,3 +307,23 @@ class UdiDraftJustificationRequest(BaseModel):
     aiMode: str = "smart_auto"
     actor: str = "Regulatory Data Steward"
     tenantId: Optional[str] = None
+
+
+class UdiFullAuditRequest(BaseModel):
+    targetMarket: Optional[str] = "ALL"
+    preventMarket: str = "US_FDA"
+    strictnessMode: str = "STRICT"
+    fuzzyThreshold: float = 0.86
+    aiMode: str = "smart_auto"
+    aiConfidenceThreshold: float = 0.85
+    nodeAiConfigs: Optional[Dict[str, Dict[str, Any]]] = None
+    actor: str = "Regulatory Data Steward"
+    role: str = "Regulatory Data Steward"
+    tenantId: Optional[str] = None
+
+
+class UdiSampleKitRequest(BaseModel):
+    aiMode: str = "smart_auto"
+    actor: str = "Regulatory Data Steward"
+    role: str = "Regulatory Data Steward"
+    tenantId: Optional[str] = None

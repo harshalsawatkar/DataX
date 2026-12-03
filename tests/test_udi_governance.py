@@ -394,3 +394,19 @@ def test_ai_rule_synthesis_and_justification_copilot(monkeypatch):
     assert exc_id in draft_det["draft_justification"]
     assert "00811111000014" in draft_det["draft_justification"]
     assert draft_det["ai_telemetry"]["llm_calls"] == 0
+
+
+def test_unified_full_audit_and_evaluation_sample_kit():
+    tid = _new_tenant()
+    kit_res = udi.load_udi_sample_kit(tid, ai_mode="deterministic")
+    assert kit_res["status"] == "success"
+    assert kit_res["is_sample_kit"] is True
+    assert len(kit_res["loaded_files"]) == 4
+    assert kit_res["workspace"]["is_sample_kit_loaded"] is True
+
+    audit = udi.run_udi_full_audit(tid, ai_mode="deterministic")
+    assert audit["status"] == "success"
+    assert audit["recover"]["total_discrepancies"] >= 5
+    assert audit["prevent"]["overall_verdict"] == "HARD_BLOCK"
+    assert audit["audit_summary"]["gtin_reissue_count"] >= 2
+    assert audit["audit_summary"]["prevent_verdict"] == "HARD_BLOCK"

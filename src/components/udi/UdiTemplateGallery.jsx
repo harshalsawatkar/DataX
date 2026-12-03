@@ -19,6 +19,121 @@ import {
  */
 export const UDI_PIPELINE_TEMPLATES = [
   {
+    id: 'udi_full_lifecycle',
+    name: 'Full UDI Governance Lifecycle (RECOVER + PREVENT)',
+    category: 'UNIFIED',
+    badge: 'RECOMMENDED · END-TO-END',
+    icon: ShieldCheck,
+    sourceSummary: 'FDA GUDID + SAP ERP + Veeva RIM + IFU PDFs',
+    targetSummary: 'Action Queue + Stop-Gate + 21 CFR Part 11 Export',
+    mode: 'unified',
+    description:
+      'Slide 6 unified pipeline: drop all 4 sources once to run both Health Authority reconciliation (RECOVER) and upstream submission readiness (PREVENT) in a single click.',
+    nodes: [
+      {
+        id: 'udi-full-ha',
+        type: 'file_upload',
+        kind: 'file_upload',
+        title: 'Health Authority Baseline',
+        system: 'FDA GUDID / EUDAMED',
+        x: 40,
+        y: 20,
+        config: { udiSourceType: 'ha_gudid', acceptHint: '.xml, .csv, .xlsx, .json' },
+      },
+      {
+        id: 'udi-full-sap',
+        type: 'file_upload',
+        kind: 'file_upload',
+        title: 'SAP ERP / Material Master',
+        system: 'MATNR · GTIN · Packaging',
+        x: 40,
+        y: 165,
+        config: { udiSourceType: 'sap_erp', acceptHint: '.xlsx, .csv, .json' },
+      },
+      {
+        id: 'udi-full-veeva',
+        type: 'file_upload',
+        kind: 'file_upload',
+        title: 'Veeva Vault RIM / PLM',
+        system: 'Device Identifiers · Specs',
+        x: 40,
+        y: 310,
+        config: { udiSourceType: 'veeva_rim', acceptHint: '.xlsx, .csv, .json' },
+      },
+      {
+        id: 'udi-full-ifu',
+        type: 'file_upload',
+        kind: 'file_upload',
+        title: 'IFU / Labeling PDFs',
+        system: 'Unstructured Clinical Claims',
+        x: 40,
+        y: 455,
+        config: { udiSourceType: 'ifu_pdf', acceptHint: '.pdf, .docx, .txt, .md' },
+      },
+      {
+        id: 'udi-full-rules',
+        type: 'rules',
+        kind: 'consolidator',
+        title: 'UDI Identity & 12 Rules',
+        system: 'True North + Smart Auto AI',
+        x: 345,
+        y: 235,
+        config: { mode: 'unified', targetMarket: 'ALL', strictnessMode: 'STRICT', fuzzyThreshold: 0.86 },
+      },
+      {
+        id: 'udi-full-recover',
+        type: 'conditional',
+        kind: 'xref_router',
+        title: 'RECOVER Drift Engine',
+        system: 'Baseline vs. Internal Drift',
+        x: 650,
+        y: 120,
+        config: {},
+      },
+      {
+        id: 'udi-full-prevent',
+        type: 'conditional',
+        kind: 'xref_router',
+        title: 'PREVENT Stop-Gate',
+        system: 'Readiness · IFU Cross-Check',
+        x: 650,
+        y: 350,
+        config: {},
+      },
+      {
+        id: 'udi-full-hitl',
+        type: 'hitl',
+        kind: 'hitl_gate',
+        title: 'Steward Remediation',
+        system: '21 CFR Part 11 Sign-Off',
+        x: 955,
+        y: 120,
+        config: { enforceGate: true },
+      },
+      {
+        id: 'udi-full-export',
+        type: 'target',
+        kind: 'bods_preload',
+        title: 'Remediation Pack & Ledger',
+        system: 'Excel / CSV / Merkle Audit',
+        x: 1255,
+        y: 235,
+        config: {},
+      },
+    ],
+    edges: [
+      { id: 'ef-1', from: 'udi-full-ha', to: 'udi-full-rules' },
+      { id: 'ef-2', from: 'udi-full-sap', to: 'udi-full-rules' },
+      { id: 'ef-3', from: 'udi-full-veeva', to: 'udi-full-rules' },
+      { id: 'ef-4', from: 'udi-full-ifu', to: 'udi-full-rules' },
+      { id: 'ef-5', from: 'udi-full-rules', to: 'udi-full-recover' },
+      { id: 'ef-6', from: 'udi-full-rules', to: 'udi-full-prevent' },
+      { id: 'ef-7', from: 'udi-full-recover', to: 'udi-full-hitl' },
+      { id: 'ef-8', from: 'udi-full-hitl', to: 'udi-full-export' },
+      { id: 'ef-9', from: 'udi-full-prevent', to: 'udi-full-export' },
+    ],
+  },
+  {
     id: 'udi_recover_reconciliation',
     name: 'RECOVER — Regulatory Data Reconciliation & Remediation',
     category: 'RECOVER',
@@ -215,17 +330,23 @@ export const UDI_PIPELINE_TEMPLATES = [
   },
 ];
 
-const CATEGORIES = ['All', 'RECOVER', 'PREVENT'];
+const CATEGORIES = ['All', 'UNIFIED', 'RECOVER', 'PREVENT'];
 
 const AI_UDI_EXAMPLES = [
+  'Full end-to-end UDI governance: reconcile GUDID vs. SAP/Veeva and validate IFU PDFs before submission',
   'Reconcile FDA GUDID baseline against SAP ERP and Veeva RIM extracts and export Remediation Pack',
   'Validate SAP, Veeva, and IFU PDFs against True North authority matrix with PREVENT readiness stop-gate',
 ];
 
 export function synthesizeUdiPipelineFromPrompt(promptText = '') {
   const lower = String(promptText || '').toLowerCase();
-  const isPrevent = lower.includes('prevent') || lower.includes('ifu') || lower.includes('stop-gate') || lower.includes('true north');
-  const base = isPrevent ? UDI_PIPELINE_TEMPLATES[1] : UDI_PIPELINE_TEMPLATES[0];
+  const isBoth = (lower.includes('recover') && lower.includes('prevent')) || lower.includes('end-to-end') || lower.includes('full');
+  const isPrevent = !isBoth && (lower.includes('prevent') || lower.includes('ifu') || lower.includes('stop-gate') || lower.includes('true north'));
+  const base = isBoth
+    ? UDI_PIPELINE_TEMPLATES.find((t) => t.id === 'udi_full_lifecycle')
+    : isPrevent
+      ? UDI_PIPELINE_TEMPLATES.find((t) => t.id === 'udi_prevent_readiness')
+      : UDI_PIPELINE_TEMPLATES.find((t) => t.id === 'udi_recover_reconciliation');
   return {
     name: promptText.length > 52 ? `${promptText.slice(0, 52)}…` : promptText || base.name,
     nodes: base.nodes.map((n) => ({ ...n, config: { ...(n.config || {}) } })),
@@ -417,22 +538,33 @@ export default function UdiTemplateGallery({
           </div>
         </div>
 
-        {/* 2-Column Card Grid filling full width cleanly without right-side negative space */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pb-8">
+        {/* 3-Column Card Grid: Unified Full Lifecycle + RECOVER + PREVENT */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pb-8">
           {filteredTemplates.map((tmpl) => {
             const Icon = tmpl.icon;
+            const isUnified = tmpl.id === 'udi_full_lifecycle';
             return (
               <div
                 key={tmpl.id}
                 onClick={() => onSelectTemplate(tmpl)}
-                className="group rounded-[20px] bg-white dark:bg-[#18181C] border border-[#E3E6EE] dark:border-white/[0.08] hover:border-[#2D55F5] hover:shadow-md p-5 flex flex-col justify-between cursor-pointer transition-all"
+                className={`group rounded-[20px] bg-white dark:bg-[#18181C] p-5 flex flex-col justify-between cursor-pointer transition-all hover:shadow-md ${
+                  isUnified
+                    ? 'border-2 border-[#2D55F5]/70 ring-2 ring-[#2D55F5]/10'
+                    : 'border border-[#E3E6EE] dark:border-white/[0.08] hover:border-[#2D55F5]'
+                }`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <div className="w-10 h-10 rounded-xl bg-[#F5F8FF] dark:bg-[#2D55F5]/15 border border-[#DCE4FF] dark:border-[#2D55F5]/30 text-[#2D55F5] flex items-center justify-center shrink-0">
                       <Icon className="w-5 h-5" />
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-slate-300">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        isUnified
+                          ? 'bg-[#EEF2FF] text-[#2D55F5] border border-[#C7D7FE]'
+                          : 'bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
                       {tmpl.badge}
                     </span>
                   </div>

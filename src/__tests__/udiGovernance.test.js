@@ -5,6 +5,7 @@ import { getStudioRoute } from '../data/studioRoutes';
 import { DIRECTORY_SECTIONS } from '../components/common/navigate/PlatformDirectoryColumn';
 import { TEMPLATE_AUTOFILLS, getWorkflowTemplate } from '../data/workflowTemplates';
 import { UDI_PIPELINE_TEMPLATES, synthesizeUdiPipelineFromPrompt } from '../components/udi/UdiTemplateGallery';
+import { detectUdiSourceRole } from '../components/udi/UdiBusinessWorkbench';
 
 describe('UDI Regulatory Governance Studio Integration', () => {
   beforeEach(() => {
@@ -58,6 +59,14 @@ describe('UDI Regulatory Governance Studio Integration', () => {
     expect(fetch.mock.calls[5][0]).toBe(`${API_BASE_URL}/udi/remediation/draft-justification`);
     expect(fetch.mock.calls[5][1].method).toBe('POST');
 
+    await udiApi.runFullAudit({ aiMode: 'smart_auto' });
+    expect(fetch.mock.calls[6][0]).toBe(`${API_BASE_URL}/udi/audit/run`);
+    expect(fetch.mock.calls[6][1].method).toBe('POST');
+
+    await udiApi.loadSampleKit({ aiMode: 'smart_auto' });
+    expect(fetch.mock.calls[7][0]).toBe(`${API_BASE_URL}/udi/sample-kit/load`);
+    expect(fetch.mock.calls[7][1].method).toBe('POST');
+
     expect(udiApi.getExportUrl('xlsx')).toBe(`${API_BASE_URL}/udi/export?format=xlsx`);
     expect(udiApi.getExportUrl('csv')).toBe(`${API_BASE_URL}/udi/export?format=csv`);
   });
@@ -87,12 +96,16 @@ describe('UDI Regulatory Governance Studio Integration', () => {
     expect(getWorkflowTemplate('udi_recover_reconciliation').id).toBe('udi_recover_reconciliation');
   });
 
-  it('provides the 2 PDF-specified UDI templates (RECOVER & PREVENT) and AI synthesizer with zero mock data', () => {
+  it('provides the Unified Slide 6, RECOVER, and PREVENT UDI templates and auto-role detection', () => {
     expect(UDI_PIPELINE_TEMPLATES.map((t) => t.id)).toEqual([
+      'udi_full_lifecycle',
       'udi_recover_reconciliation',
       'udi_prevent_readiness',
     ]);
-    expect(UDI_PIPELINE_TEMPLATES.map((t) => t.badge)).toEqual(['RECOVER', 'PREVENT']);
+    expect(UDI_PIPELINE_TEMPLATES.map((t) => t.category)).toEqual(['UNIFIED', 'RECOVER', 'PREVENT']);
+
+    const fullDraft = synthesizeUdiPipelineFromPrompt('Full end-to-end UDI governance pipeline');
+    expect(fullDraft.mode).toBe('unified');
 
     const drafted = synthesizeUdiPipelineFromPrompt('Reconcile FDA GUDID against SAP ERP');
     expect(drafted.nodes.some((n) => n.config?.udiSourceType === 'ha_gudid')).toBe(true);
@@ -102,5 +115,10 @@ describe('UDI Regulatory Governance Studio Integration', () => {
     const prevDraft = synthesizeUdiPipelineFromPrompt('Validate IFU PDF against True North stop-gate');
     expect(prevDraft.nodes.some((n) => n.config?.udiSourceType === 'ifu_pdf')).toBe(true);
     expect(prevDraft.mode).toBe('prevent');
+
+    expect(detectUdiSourceRole('1_FDA_GUDID_Submitted_Baseline.csv')).toBe('ha_gudid');
+    expect(detectUdiSourceRole('2_SAP_ERP_Material_Master.csv')).toBe('sap_erp');
+    expect(detectUdiSourceRole('3_Veeva_RIM_Product_Extract.csv')).toBe('veeva_rim');
+    expect(detectUdiSourceRole('4_NeuroShield_IFU_Labeling.txt')).toBe('ifu_pdf');
   });
 });
