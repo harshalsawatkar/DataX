@@ -69,10 +69,12 @@ export default function UdiTelemetryDrawer({
   const dragStartRef = useRef({ x: 0, y: 0, startHeight: 320, startX: 64, startY: 96 });
 
   // Filters for Discrepancy Matrix
+  const [filterStatus, setFilterStatus] = useState('ALL'); // 'ALL' | 'OPEN' | 'RESOLVED'
   const [filterImpact, setFilterImpact] = useState('ALL');
   const [filterDrift, setFilterDrift] = useState('ALL');
   const [filterMarket, setFilterMarket] = useState('ALL');
   const [searchText, setSearchText] = useState('');
+  const [lastVerifiedAt, setLastVerifiedAt] = useState(null);
 
   // Editable Rules & Matrix state synced with workspace
   const [editableRules, setEditableRules] = useState([]);
@@ -170,6 +172,15 @@ export default function UdiTelemetryDrawer({
   const recoverRun = workspace?.last_recover_run || null;
   const preventRun = workspace?.last_prevent_run || null;
   const discrepancies = recoverRun?.discrepancies || [];
+  const openCount = discrepancies.filter((d) => (d.remediation_status || 'OPEN') === 'OPEN').length;
+  const resolvedCount = discrepancies.length - openCount;
+  const openExposureUsd = discrepancies
+    .filter((d) => (d.remediation_status || 'OPEN') === 'OPEN')
+    .reduce((acc, d) => acc + Number(d.estimated_rework_cost_usd || 0), 0);
+  const resolvedExposureUsd = discrepancies
+    .filter((d) => (d.remediation_status || 'OPEN') !== 'OPEN')
+    .reduce((acc, d) => acc + Number(d.estimated_rework_cost_usd || 0), 0);
+  const signedRemediations = Object.values(workspace?.remediations || {});
 
   const availableMarkets = useMemo(() => {
     const mkts = new Set(discrepancies.map((d) => d.market).filter(Boolean));
@@ -178,6 +189,9 @@ export default function UdiTelemetryDrawer({
 
   const filteredDiscrepancies = useMemo(() => {
     return discrepancies.filter((d) => {
+      const isResolved = (d.remediation_status || 'OPEN') !== 'OPEN';
+      if (filterStatus === 'OPEN' && isResolved) return false;
+      if (filterStatus === 'RESOLVED' && !isResolved) return false;
       if (filterImpact !== 'ALL' && d.impact !== filterImpact) return false;
       if (filterDrift !== 'ALL' && d.drift_category !== filterDrift) return false;
       if (filterMarket !== 'ALL' && d.market !== filterMarket) return false;
@@ -188,15 +202,15 @@ export default function UdiTelemetryDrawer({
       }
       return true;
     });
-  }, [discrepancies, filterImpact, filterDrift, filterMarket, searchText]);
+  }, [discrepancies, filterStatus, filterImpact, filterDrift, filterMarket, searchText]);
 
   if (!isOpen) return null;
 
   const totalFiles = (workspace?.sources?.length || 0) + (workspace?.ifu_documents?.length || 0);
-  const remCount = Object.keys(workspace?.remediations || {}).length;
+  const remCount = signedRemediations.length;
 
   const tabs = [
-    { id: 'recover', label: 'Discrepancy Matrix', icon: GitBranch, badge: `${discrepancies.length}` },
+    { id: 'recover', label: 'Discrepancy Matrix', icon: GitBranch, badge: resolvedCount > 0 ? `${openCount} open / ${resolvedCount} signed` : `${discrepancies.length}` },
     { id: 'prevent', label: 'PREVENT Stop-Gate', icon: ShieldCheck, badge: preventRun ? preventRun.overall_verdict : 'Idle' },
     { id: 'rules', label: 'Rules & True North', icon: Scale, badge: `${editableRules.length}` },
     { id: 'audit', label: 'HITL & Audit Ledger', icon: Lock, badge: `${remCount}` },
@@ -295,8 +309,12 @@ export default function UdiTelemetryDrawer({
 
           <div className="flex items-center gap-1.5 text-xs">
             {recoverRun && (
-              <span className="hidden xl:inline font-mono text-[11px] px-2.5 py-1 rounded-full bg-blue-50 text-[#2D55F5] border border-blue-200">
-                Exposure: ${Number(recoverRun.estimated_rework_exposure_usd || 0).toLocaleString()}
+              <span
+                className="hidden xl:inline font-mono text-[11px] px-2.5 py-1 rounded-full bg-blue-50 text-[#2D55F5] border border-blue-200"
+                title={resolvedExposureUsd > 0 ? `$${resolvedExposureUsd.toLocaleString()} addressed via steward sign-off` : 'Total open rework exposure'}
+              >
+                Open Exposure: ${openExposureUsd.toLocaleString()}
+                {resolvedExposureUsd > 0 ? ` (−$${resolvedExposureUsd.toLocaleString()} signed)` : ''}
               </span>
             )}
             <a
@@ -355,17 +373,25 @@ export default function UdiTelemetryDrawer({
                     Matched: <strong>{recoverRun ? recoverRun.total_matched_entities : '—'}</strong>
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700">
-                    GTIN Re-issue: <strong>{recoverRun ? recoverRun.gtin_reissue_count : '—'}</strong>
+                    Open: <strong>{openCount}</strong>
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">
+                    Signed: <strong>{resolvedCount}</strong>
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700">
-                    HA Updates: <strong>{recoverRun ? recoverRun.ha_update_count : '—'}</strong>
+                    GTIN Re-issue: <strong>{recoverRun ? recoverRun.gtin_reissue_count : '—'}</strong>
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700">
-                    Internal Sync: <strong>{recoverRun ? recoverRun.internal_sync_count : '—'}</strong>
+                    HA Updates: <strong>{recoverRun ? recoverRun.ha_update_count : '—'}</strong>
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900 font-semibold">
+                    <option value="ALL">All Status ({discrepancies.length})</option>
+                    <option value="OPEN">Open Only ({openCount})</option>
+                    <option value="RESOLVED">Signed / Resolved ({resolvedCount})</option>
+                  </select>
                   <div className="relative">
                     <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -422,41 +448,66 @@ export default function UdiTelemetryDrawer({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                      {filteredDiscrepancies.map((d) => (
-                        <tr key={d.exception_id}>
-                          <td className="py-2 px-3 font-mono font-semibold">{d.exception_id}</td>
-                          <td className="py-2 px-3">
-                            <div className="font-mono font-semibold">{d.gtin || '—'}</div>
-                            <div className="text-[11px] text-slate-500">{d.brand_name || d.catalog_number || d.material_number || '—'}</div>
-                          </td>
-                          <td className="py-2 px-3 font-mono text-[11px]">{d.drift_category}</td>
-                          <td className="py-2 px-3 font-mono font-semibold">{d.attribute}</td>
-                          <td className="py-2 px-3 max-w-xs">
-                            <div>HA: <span className="font-mono">{d.ha_value || '—'}</span></div>
-                            <div className="text-[11px] text-slate-500 truncate">
-                              {Object.entries(d.source_values || {}).map(([k, v]) => `${k}=${v}`).join(' | ') || '—'}
-                            </div>
-                          </td>
-                          <td className="py-2 px-3">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${IMPACT_STYLES[d.impact] || ''}`}>
-                              {d.impact} · {d.severity}
-                            </span>
-                          </td>
-                          <td className="py-2 px-3 font-mono text-[11px]">{d.remediation_status || 'OPEN'}</td>
-                          <td className="py-2 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRemediateTarget(d);
-                                setRemDecision(d.impact === 'GTIN_REISSUE' ? 'APPROVE_GTIN_REISSUE' : 'SYNC_TO_RIM');
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-[#2D55F5] text-white text-[11px] font-semibold cursor-pointer"
-                            >
-                              Remediate
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                      {filteredDiscrepancies.map((d) => {
+                        const isResolved = (d.remediation_status || 'OPEN') !== 'OPEN';
+                        return (
+                          <tr key={d.exception_id} className={isResolved ? 'bg-emerald-50/45 dark:bg-emerald-950/15' : ''}>
+                            <td className="py-2 px-3 font-mono font-semibold">{d.exception_id}</td>
+                            <td className="py-2 px-3">
+                              <div className="font-mono font-semibold">{d.gtin || '—'}</div>
+                              <div className="text-[11px] text-slate-500">{d.brand_name || d.catalog_number || d.material_number || '—'}</div>
+                            </td>
+                            <td className="py-2 px-3 font-mono text-[11px]">{d.drift_category}</td>
+                            <td className="py-2 px-3 font-mono font-semibold">{d.attribute}</td>
+                            <td className="py-2 px-3 max-w-xs">
+                              <div>HA: <span className="font-mono">{d.ha_value || '—'}</span></div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {Object.entries(d.source_values || {}).map(([k, v]) => `${k}=${v}`).join(' | ') || '—'}
+                              </div>
+                            </td>
+                            <td className="py-2 px-3">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${IMPACT_STYLES[d.impact] || ''}`}>
+                                {d.impact} · {d.severity}
+                              </span>
+                            </td>
+                            <td className="py-2 px-3">
+                              {isResolved ? (
+                                <div className="space-y-0.5">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                    ✓ {d.remediation_status}
+                                  </span>
+                                  {d.remediation_details?.justification && (
+                                    <div className="text-[10px] text-slate-500 max-w-[180px] truncate" title={d.remediation_details.justification}>
+                                      {d.remediation_details.actor}: {d.remediation_details.justification}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 font-mono">
+                                  OPEN
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRemediateTarget(d);
+                                  setRemDecision(d.remediation_details?.decision || (d.impact === 'GTIN_REISSUE' ? 'APPROVE_GTIN_REISSUE' : 'SYNC_TO_RIM'));
+                                  setRemJustification(d.remediation_details?.justification || '');
+                                }}
+                                className={
+                                  isResolved
+                                    ? 'px-2.5 py-1 rounded-lg border border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50 text-[11px] font-semibold cursor-pointer'
+                                    : 'px-2.5 py-1 rounded-lg bg-[#2D55F5] hover:bg-[#1E44D6] text-white text-[11px] font-semibold cursor-pointer'
+                                }
+                              >
+                                {isResolved ? '✓ Signed (Update)' : 'Remediate'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -656,28 +707,83 @@ export default function UdiTelemetryDrawer({
 
           {/* TAB: HITL & AUDIT LEDGER */}
           {activeTab === 'audit' && (
-            <div className="space-y-3">
-              <div className="p-3 rounded-xl border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-white/[0.02]">
+            <div className="space-y-4">
+              <div className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/50 flex flex-wrap items-center justify-between gap-2 bg-emerald-50/50 dark:bg-emerald-950/20">
                 <div>
-                  <div className="font-bold">
-                    SHA-256 Merkle Chain: {workspace?.audit_verification?.status || 'SECURE_EMPTY_CHAIN'}
+                  <div className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+                    <span>SHA-256 Merkle Chain: {workspace?.audit_verification?.status || 'SECURE_EMPTY_CHAIN'}</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-100 text-emerald-800 border border-emerald-300">
+                      {workspace?.audit_verification?.verified_events ?? (workspace?.audit_events || []).length} / {workspace?.audit_verification?.total_events ?? (workspace?.audit_events || []).length} blocks verified
+                    </span>
                   </div>
-                  <div className="font-mono text-[11px] text-slate-500">
+                  <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                     Head: {workspace?.audit_verification?.merkle_head || 'GENESIS'}
+                    {lastVerifiedAt ? ` · Last checked: ${lastVerifiedAt}` : ''}
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={onRefreshWorkspace}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold flex items-center gap-1 cursor-pointer"
+                  disabled={busyAction === 'verify_chain'}
+                  onClick={async () => {
+                    await onRefreshWorkspace();
+                    setLastVerifiedAt(new Date().toLocaleTimeString());
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw className="w-3 h-3" /> Verify Chain
+                  <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'verify_chain' ? 'animate-spin' : ''}`} />
+                  {busyAction === 'verify_chain' ? 'Verifying…' : 'Verify Chain'}
                 </button>
               </div>
 
+              {/* Signed Steward Remediations (21 CFR Part 11) */}
+              {signedRemediations.length > 0 && (
+                <div className="border border-slate-200 dark:border-white/10 rounded-xl overflow-x-auto">
+                  <div className="px-3 py-2 bg-slate-50 dark:bg-white/[0.03] border-b border-slate-200 dark:border-white/10 font-bold text-slate-700 dark:text-slate-200">
+                    Signed Steward Remediations ({signedRemediations.length})
+                  </div>
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-50/60 dark:bg-white/[0.02] text-slate-500 border-b border-slate-200 dark:border-white/10">
+                      <tr>
+                        <th className="py-2 px-3">Exception</th>
+                        <th className="py-2 px-3">Product / Attr</th>
+                        <th className="py-2 px-3">Decision</th>
+                        <th className="py-2 px-3">Steward &amp; Role</th>
+                        <th className="py-2 px-3">21 CFR Part 11 Justification</th>
+                        <th className="py-2 px-3">Sealed At</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                      {signedRemediations.map((rem) => (
+                        <tr key={rem.exception_id} className="bg-emerald-50/20">
+                          <td className="py-2 px-3 font-mono font-semibold">{rem.exception_id}</td>
+                          <td className="py-2 px-3">
+                            <div className="font-semibold">{rem.brand_name || rem.catalog_number || rem.gtin || '—'}</div>
+                            {rem.attribute && <div className="font-mono text-[10px] text-slate-500">{rem.attribute}</div>}
+                          </td>
+                          <td className="py-2 px-3">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              ✓ {rem.decision}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3">
+                            <div className="font-semibold">{rem.actor}</div>
+                            <div className="text-[10px] text-slate-500">{rem.role}</div>
+                          </td>
+                          <td className="py-2 px-3 max-w-xs text-slate-700 dark:text-slate-300">{rem.justification}</td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{rem.decided_at}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
               <div className="border border-slate-200 dark:border-white/10 rounded-xl overflow-x-auto">
+                <div className="px-3 py-2 bg-slate-50 dark:bg-white/[0.03] border-b border-slate-200 dark:border-white/10 font-bold text-slate-700 dark:text-slate-200">
+                  Cryptographic Event Chain ({(workspace?.audit_events || []).length} events)
+                </div>
                 <table className="w-full text-left">
-                  <thead className="bg-slate-50 dark:bg-white/[0.03] text-slate-500 border-b border-slate-200 dark:border-white/10">
+                  <thead className="bg-slate-50/60 dark:bg-white/[0.02] text-slate-500 border-b border-slate-200 dark:border-white/10">
                     <tr>
                       <th className="py-2 px-3">Event ID</th>
                       <th className="py-2 px-3">Action</th>
@@ -692,7 +798,7 @@ export default function UdiTelemetryDrawer({
                         <td className="py-2 px-3 font-mono">{evt.event_id}</td>
                         <td className="py-2 px-3 font-mono font-semibold">{evt.action}</td>
                         <td className="py-2 px-3">{evt.actor}</td>
-                        <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{evt.sha256_curr?.slice(0, 22)}...</td>
+                        <td className="py-2 px-3 font-mono text-[11px] text-slate-500" title={evt.sha256_curr}>{evt.sha256_curr?.slice(0, 22)}...</td>
                         <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{evt.timestamp}</td>
                       </tr>
                     ))}
@@ -748,15 +854,17 @@ export default function UdiTelemetryDrawer({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await onDecideRemediation({
+              const ok = await onDecideRemediation({
                 exceptionId: remediateTarget.exception_id,
                 decision: remDecision,
                 actor: remActor,
                 role: activeRole,
                 justification: remJustification,
               });
-              setRemediateTarget(null);
-              setRemJustification('');
+              if (ok !== false) {
+                setRemediateTarget(null);
+                setRemJustification('');
+              }
             }}
             className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#18181C] border border-slate-200 dark:border-white/10 p-6 space-y-4 shadow-2xl text-xs"
           >

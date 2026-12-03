@@ -174,6 +174,32 @@ export default function UdiGovernancePage() {
     }
   };
 
+  const handleVerifyChain = async () => {
+    setBusyAction('verify_chain');
+    try {
+      const ws = await udiApi.getWorkspace();
+      setWorkspace(ws);
+      const av = ws?.audit_verification || {};
+      if (av.valid !== false) {
+        toast.success(
+          `SHA-256 Merkle Chain intact: ${av.verified_events ?? av.total_events ?? 0} verified block(s), 0 tampering detected.`,
+          'Merkle Chain Verified'
+        );
+      } else {
+        toast.error(
+          `Tampering detected in ${av.tampered_events || 1} audit block(s)!`,
+          'Audit Integrity Alert'
+        );
+      }
+      return ws;
+    } catch (err) {
+      toast.error(err.message || 'Failed to verify Merkle audit ledger.', 'Verification Error');
+      return null;
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   const handleDecideRemediation = async ({ exceptionId, decision, actor, role, justification }) => {
     setBusyAction('remediate');
     try {
@@ -185,9 +211,11 @@ export default function UdiGovernancePage() {
         justification,
       });
       setWorkspace(res.workspace);
-      toast.success(`Recorded ${decision} for ${exceptionId} in Merkle Audit Ledger.`, 'Remediation Signed');
+      toast.success(`Signed & sealed ${decision} for ${exceptionId} in Merkle Audit Ledger.`, 'Remediation Sealed');
+      return true;
     } catch (err) {
       toast.error(err.message || 'Failed to record remediation.', 'Remediation Error');
+      return false;
     } finally {
       setBusyAction('');
     }
@@ -243,7 +271,7 @@ export default function UdiGovernancePage() {
             onHeightChange={setTelemetryHeight}
             workspace={workspace}
             activeRole={activeRole}
-            onRefreshWorkspace={loadWorkspace}
+            onRefreshWorkspace={handleVerifyChain}
             onDeleteSource={handleDeleteUdiSource}
             onSaveRules={handleSaveRules}
             onDecideRemediation={handleDecideRemediation}

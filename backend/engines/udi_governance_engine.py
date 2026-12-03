@@ -1224,6 +1224,10 @@ def run_udi_recover_reconciliation(
 
     # Estimate total rework exposure strictly from unique product-impact max or summed triggered costs
     total_rework_usd = sum(d["estimated_rework_cost_usd"] for d in discrepancies)
+    open_discs = [d for d in discrepancies if (d.get("remediation_status") or "OPEN") == "OPEN"]
+    resolved_discs = [d for d in discrepancies if (d.get("remediation_status") or "OPEN") != "OPEN"]
+    open_exposure_usd = sum(d["estimated_rework_cost_usd"] for d in open_discs)
+    resolved_exposure_usd = sum(d["estimated_rework_cost_usd"] for d in resolved_discs)
 
     run_summary = {
         "run_id": f"rec_{uuid.uuid4().hex[:10]}",
@@ -1234,12 +1238,16 @@ def run_udi_recover_reconciliation(
         "total_internal_records": len(internal_records),
         "total_matched_entities": len(groups),
         "total_discrepancies": len(discrepancies),
+        "open_discrepancies": len(open_discs),
+        "resolved_discrepancies": len(resolved_discs),
         "gtin_reissue_count": impact_counts.get("GTIN_REISSUE", 0),
         "ha_update_count": impact_counts.get("HA_UPDATE", 0),
         "internal_sync_count": impact_counts.get("INTERNAL_SYNC", 0),
         "drift_breakdown": category_counts,
         "impact_breakdown": impact_counts,
         "estimated_rework_exposure_usd": total_rework_usd,
+        "open_exposure_usd": open_exposure_usd,
+        "resolved_exposure_usd": resolved_exposure_usd,
         "discrepancies": discrepancies,
         "matched_entities": matched_products[:250],
     }
@@ -1521,13 +1529,27 @@ def decide_udi_remediation(
     }
     bucket.setdefault("remediations", {})[exception_id] = rem_entry
 
-    # Reflect decision in cached last_recover_run if present
+    # Reflect decision in cached last_recover_run if present & recalculate open/resolved exposure
     last_rec = bucket.get("last_recover_run")
     if last_rec and isinstance(last_rec.get("discrepancies"), list):
         for d in last_rec["discrepancies"]:
             if d.get("exception_id") == exception_id:
                 d["remediation_status"] = clean_decision
                 d["remediation_details"] = rem_entry
+                rem_entry["gtin"] = d.get("gtin", "")
+                rem_entry["catalog_number"] = d.get("catalog_number", "")
+                rem_entry["brand_name"] = d.get("brand_name", "")
+                rem_entry["attribute"] = d.get("attribute", "")
+                rem_entry["estimated_rework_cost_usd"] = d.get("estimated_rework_cost_usd", 0)
+
+        all_discs = last_rec["discrepancies"]
+        open_discs = [d for d in all_discs if (d.get("remediation_status") or "OPEN") == "OPEN"]
+        resolved_discs = [d for d in all_discs if (d.get("remediation_status") or "OPEN") != "OPEN"]
+        last_rec["open_discrepancies"] = len(open_discs)
+        last_rec["resolved_discrepancies"] = len(resolved_discs)
+        last_rec["open_exposure_usd"] = sum(d.get("estimated_rework_cost_usd", 0) for d in open_discs)
+        last_rec["resolved_exposure_usd"] = sum(d.get("estimated_rework_cost_usd", 0) for d in resolved_discs)
+        bucket["remediations"][exception_id] = rem_entry
 
     bucket["updated_at"] = _now_iso()
     _save_store(store)
