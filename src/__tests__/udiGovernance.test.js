@@ -67,6 +67,18 @@ describe('UDI Regulatory Governance Studio Integration', () => {
     expect(fetch.mock.calls[7][0]).toBe(`${API_BASE_URL}/udi/sample-kit/load`);
     expect(fetch.mock.calls[7][1].method).toBe('POST');
 
+    await udiApi.saveHistory({ name: 'Q4 Audit' });
+    expect(fetch.mock.calls[8][0]).toBe(`${API_BASE_URL}/udi/history/save`);
+    expect(fetch.mock.calls[8][1].method).toBe('POST');
+
+    await udiApi.restoreHistory('hist_123');
+    expect(fetch.mock.calls[9][0]).toBe(`${API_BASE_URL}/udi/history/hist_123/restore`);
+    expect(fetch.mock.calls[9][1].method).toBe('POST');
+
+    await udiApi.deleteHistory('hist_123');
+    expect(fetch.mock.calls[10][0]).toBe(`${API_BASE_URL}/udi/history/hist_123`);
+    expect(fetch.mock.calls[10][1].method).toBe('DELETE');
+
     expect(udiApi.getExportUrl('xlsx')).toBe(`${API_BASE_URL}/udi/export?format=xlsx`);
     expect(udiApi.getExportUrl('csv')).toBe(`${API_BASE_URL}/udi/export?format=csv`);
   });
