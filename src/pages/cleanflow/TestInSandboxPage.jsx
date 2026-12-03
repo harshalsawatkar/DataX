@@ -251,7 +251,7 @@ export default function TestInSandboxPage({ onNext, onBackToRules }) {
                     </div>
 
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${row.badgeClass || 'bg-slate-100 text-slate-600'}`}>
-                      ● {row.badgeText || 'Clean'}
+                      {row.badgeText || 'Clean'}
                     </span>
                   </div>
                 );

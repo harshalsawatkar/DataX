@@ -25,7 +25,6 @@ export default function ProfileHeader({ fullName, email, tenantId, initials, ima
       </div>
 
       <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#34D399]/40 text-[#22845E] text-[10px] font-medium shrink-0">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
         <span>Live prod</span>
       </div>
     </div>

@@ -325,7 +325,7 @@ export default function RulesPage({ onSwitchToMarketing } = {}) {
                   User records clean-up
                 </h1>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EDEFF5] text-[#5F6678] text-[11px] font-medium">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#8E95A9]" /> Draft
+                  Draft
                 </span>
               </div>
               <p className="text-[11px] text-[#5F6678] mt-0.5">
@@ -400,7 +400,6 @@ export default function RulesPage({ onSwitchToMarketing } = {}) {
               </div>
             </div>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E7F6EE] text-[#127A52] text-[11px] font-semibold border border-[#BFE6D2]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#127A52]" />
               Ready
             </span>
           </Link>
@@ -421,7 +420,6 @@ export default function RulesPage({ onSwitchToMarketing } = {}) {
               </div>
             </div>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EEF2FF] text-[#2D55F5] text-[11px] font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#2D55F5]" />
               Setting up
             </span>
           </div>
@@ -445,7 +443,6 @@ export default function RulesPage({ onSwitchToMarketing } = {}) {
               </div>
             </div>
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F0F2F6] text-[#5F6678] text-[11px] font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#8E95A9]" />
               To do
             </span>
           </Link>

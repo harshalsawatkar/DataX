@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import DataXAppShell from '../components/common/DataXAppShell';
 import { useNavigation } from '../context/NavigationContext';
 import { useRuleEngine } from '../context/RuleEngineContext';
 import {
@@ -263,7 +262,7 @@ const DOMAIN_PACK_CATALOG = [
   }
 ];
 
-export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
+export default function DomainPacksPage() {
   const { navigateTo } = useNavigation();
   const { selectThread } = useRuleEngine();
   const [selectedTier, setSelectedTier] = useState('All');
@@ -314,19 +313,18 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
     if (pack.packKey) {
       selectThread(pack.packKey);
     }
-    window.location.hash = '#canvas';
+    navigateTo(pack.id?.startsWith('udi_') ? 'udi-studio' : 'canvas');
   };
 
   return (
-    <DataXAppShell onSwitchToMarketing={onSwitchToMarketing}>
-      <main className="max-w-[1360px] mx-auto px-6 py-6 space-y-6 font-sans">
+    <section className="bg-[#F3F4F8] min-h-[var(--studio-content-height)] font-sans">
         {/* Top Header Row matching 05.4 */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 bg-white border-b border-slate-200 px-4 sm:px-8 py-6">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-3xl sm:text-[34px] font-bold text-[#0A0F1F] tracking-tight">
               Domain templates
             </h1>
-            <p className="text-xs text-slate-500 mt-1 max-w-3xl">
+            <p className="text-sm text-[#474E61] mt-1 max-w-3xl">
               {DOMAIN_PACK_CATALOG.length} production pipelines across ERP, SOX 404, Life Sciences UDI, GenAI RAG, vector search, warehouses and lakehouses. Load one onto the canvas in a click.
             </p>
           </div>
@@ -339,42 +337,47 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
               placeholder="Search by domain, tier, connector..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 shadow-2xs transition-all"
+              className="w-full pl-9 pr-3.5 py-2 bg-white border border-slate-200 rounded-full text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 shadow-2xs transition-all"
             />
           </div>
-        </div>
+        </header>
+        <div className="space-y-6 px-4 py-7 sm:px-8">
 
         {/* Filter Rows matching 05.4 */}
         <div className="space-y-2.5 pt-1">
           {/* Row 1 - Priority */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-xs font-medium text-slate-500 shrink-0 mr-1">Priority</span>
+            <div className="inline-flex flex-wrap gap-1 rounded-[18px] bg-slate-200/60 p-1">
             {priorityTiers.map((t) => (
               <button
                 key={t.label}
+                aria-pressed={selectedTier === t.value}
                 onClick={() => setSelectedTier(t.value)}
                 className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   selectedTier === t.value
-                    ? 'border border-blue-200 bg-blue-50 text-blue-700 shadow-2xs'
+                    ? 'bg-white text-[#2D55F5] shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
               >
                 {t.label}
               </button>
             ))}
+            </div>
           </div>
 
           {/* Row 2 - Domain */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-xs font-medium text-slate-500 shrink-0 mr-1">Domain</span>
             {domainCategories.map((cat) => (
               <button
                 key={cat.label}
+                aria-pressed={selectedCategory === cat.value}
                 onClick={() => setSelectedCategory(cat.value)}
                 className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   selectedCategory === cat.value
                     ? 'bg-slate-900 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {cat.label}
@@ -383,12 +386,12 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
           </div>
         </div>
 
-        {/* 3-Column Template Cards Grid matching 05.4 */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {/* 2-Column Template Cards Grid matching 05.4 */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-5">
           {filteredPacks.map((pack) => (
             <div
               key={pack.id}
-              className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs flex flex-col justify-between hover:shadow-md transition-all space-y-4"
+              className="bg-white rounded-[20px] border border-slate-200 p-5 shadow-2xs flex flex-col justify-between hover:border-[#2D55F5] hover:bg-[#EDF1FF] focus-within:border-[#2D55F5] focus-within:bg-[#EDF1FF] transition-colors space-y-3"
             >
               <div className="space-y-3.5">
                 {/* Top Row: Icon + Category + Title */}
@@ -397,24 +400,20 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
                     <img src={pack.icon} alt={pack.name} className="w-6 h-6 object-contain" />
                   </div>
                   <div>
-                    <span className="text-[11px] font-medium text-slate-500 block">
-                      {pack.category}
-                    </span>
-                    <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                      {pack.name}
-                    </h3>
+                    <h3 className="text-sm font-semibold text-slate-900 leading-snug">{pack.name}</h3>
+                    <p className="mt-1 text-xs text-slate-600">{pack.category}</p>
                   </div>
                 </div>
 
                 {/* Badges Row: Tier + Sub-badge + Nodes */}
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold text-blue-700 bg-blue-50/60 border border-blue-200">
+                  <span className="px-2 py-0.5 rounded-full text-xs font-semibold text-blue-700 bg-blue-50/60 border border-blue-200">
                     {pack.tier}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200/60">
+                  <span className="px-2 py-0.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 border border-slate-200/60">
                     {pack.badge}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200/60">
+                  <span className="px-2 py-0.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 border border-slate-200/60">
                     {pack.nodeCount} nodes
                   </span>
                 </div>
@@ -425,12 +424,12 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
                 </p>
 
                 {/* Pipeline Flow Box */}
-                <div className="bg-slate-50 rounded-xl border border-slate-100 p-2.5 font-mono text-[11px] text-slate-700 truncate">
+                <div className="bg-slate-50 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 break-words">
                   {pack.pipeline}
                 </div>
 
                 {/* Pre-configured rules section */}
-                <div className="space-y-2 pt-1 border-t border-slate-100">
+                <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-slate-700">Pre-configured rules</span>
                     <span className="font-semibold text-blue-600 font-mono">{pack.rulesCount} rules</span>
@@ -452,9 +451,8 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
               </div>
 
               {/* Footer: Status Badge + Load Template Button */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+              <div className="flex items-center justify-between">
                 <span className="px-2.5 py-1 rounded-full text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   Production ready
                 </span>
 
@@ -471,10 +469,10 @@ export default function DomainPacksPage({ onSwitchToMarketing } = {}) {
         </div>
 
         {/* Footer Note matching 05.4 */}
-        <p className="text-xs text-slate-400 text-center pt-4">
-          Showing {filteredPacks.length} of {DOMAIN_PACK_CATALOG.length} · Enterprise domain templates across ERP, Life Sciences UDI, Healthcare and Lakehouse.
+        <p role="status" className="text-xs text-slate-600">
+          {filteredPacks.length ? `Showing ${filteredPacks.length} of ${DOMAIN_PACK_CATALOG.length} templates` : 'No templates match your search and filters.'}
         </p>
-      </main>
-    </DataXAppShell>
+      </div>
+    </section>
   );
 }

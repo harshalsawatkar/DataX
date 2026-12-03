@@ -109,7 +109,6 @@ export default function ThreadsPage({ onOpenLegacyPoc, onSwitchToMarketing } = {
           onOpenFirewall={() => navigateTo('ai-firewall')}
           onOpenMlGate={() => navigateTo('ml-certification')}
           onOpenMappingStudio={() => navigateTo('mapping-studio')}
-          onOpenUdiStudio={() => navigateTo('udi-studio')}
           onOpenAdvisor={() => setAdvisorOpen(true)}
         />
 

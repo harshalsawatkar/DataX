@@ -1,761 +1,369 @@
-import React, { useState, useEffect } from 'react';
-import DataXAppShell from '../components/common/DataXAppShell';
-import { 
-  Building2, 
-  Clock, 
-  Bell, 
-  Shield, 
-  Plug, 
-  RotateCw, 
-  Copy, 
-  Check, 
-  X, 
-  AlertTriangle, 
-  Plus, 
-  FileText 
-} from 'lucide-react';
-import api from '../services/apiClient';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Bell, Clock, Copy, File, Key, Plug, Plus, RotateCw, Shield, X } from 'lucide-react';
+import { api } from '../services/apiClient';
 
-export default function SettingsPage({ onSwitchToMarketing }) {
-  const [activeTab, setActiveTab] = useState(() => {
-    try {
-      const stored = localStorage.getItem('datax_settings_active_tab');
-      if (stored && ['general', 'scheduling', 'alerts', 'team', 'apikeys'].includes(stored)) {
-        return stored;
-      }
-    } catch {}
-    return 'general';
+const tabs = [
+  ['general', 'Organization & profile', File],
+  ['scheduling', 'Pipeline schedules', Clock],
+  ['alerts', 'Alerts & webhooks', Bell],
+  ['team', 'Team & roles', Shield],
+  ['apikeys', 'API keys & secrets', Key],
+];
+const roles = [
+  ['Tenant admin', 'Full control incl. licenses & SIEM'],
+  ['Data steward', 'Review and resolve quarantine'],
+  ['Security auditor', 'Audit ledger and exports'],
+  ['Read-only viewer', 'View workflows and runs'],
+];
+const presets = [
+  ['0 * * * *', 'Hourly · 0 * * * *', 'Every hour at minute 0 UTC.'],
+  ['0 0 * * *', 'Daily at midnight · 0 0 * * *', 'Every day at 00:00 UTC.'],
+  ['0 8 * * 1', 'Weekly Mon 08:00 UTC', 'Every Monday at 08:00 UTC.'],
+];
+const regions = [
+  ['us-east-2', 'AWS us-east-2 (Ohio)'],
+  ['eu-central-1', 'AWS eu-central-1 (Frankfurt)'],
+  ['centralindia', 'Azure India Central (Pune)'],
+];
+const timezones = ['UTC', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo'];
+const languages = ['English (United States)', 'English (United Kingdom)', 'Deutsch (Germany)', 'Français (France)', '日本語 (Japan)'];
+const fieldClass = 'min-h-10 w-full rounded-[10px] border border-[#CDD2DE] bg-white px-3 py-2 text-sm font-normal outline-none focus:border-[#2D50F4] focus:ring-1 focus:ring-[#2D50F4] dark:border-slate-600 dark:bg-[#24242C]';
+const primaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#2D50F4] px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50';
+const dangerButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#F8BFBA] px-3.5 text-sm font-medium text-[#BE302B] hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950';
+const muted = 'text-[#5F6678] dark:text-slate-300';
+const badge = 'rounded-full bg-[#E3F4ED] px-2 py-0.5 text-xs font-medium text-emerald-800';
+const softBlue = 'bg-[#EBEEFC] dark:bg-[#2A304A]';
+const surface = 'bg-[#F6F7F9] dark:bg-[#25252D]';
+
+function preference(key, fallback) {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function Field({ label, children }) {
+  return (
+    <label className="block min-w-0 space-y-1.5 text-sm font-medium">
+      <span className="block">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Dialog({ title, subtitle, icon: Icon, dismiss, busy, children }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return (
+    <dialog ref={dialog} aria-labelledby="settings-dialog-title" onCancel={event => {
+      event.preventDefault();
+      if (!busy) dismiss();
+    }} className="m-auto w-[calc(100%-2rem)] max-w-[520px] overflow-hidden rounded-[24px] bg-white p-0 text-[#0B1120] shadow-2xl backdrop:bg-slate-950/40 dark:bg-[#1D1D24] dark:text-slate-100">
+      <div className="flex items-center gap-3.5 border-b border-[#DFE3ED] px-6 py-5 dark:border-white/10">
+        {Icon && <span className={`grid size-12 shrink-0 place-items-center rounded-xl ${surface}`}><Icon size={22} /></span>}
+        <div className="min-w-0 flex-1">
+          <h3 id="settings-dialog-title" className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h3>
+          {subtitle && <p className={`mt-0.5 text-xs ${muted}`}>{subtitle}</p>}
+        </div>
+        <button type="button" aria-label="Close dialog" onClick={dismiss} disabled={busy} className="shrink-0 rounded-lg p-2 hover:bg-slate-500/10 disabled:opacity-50"><X size={16} /></button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+export default function SettingsPage() {
+  const [tab, setTab] = useState(() => {
+    const saved = preference('datax_settings_active_tab', 'general');
+    return tabs.some(([id]) => id === saved) ? saved : 'general';
   });
-
-  const handleTabChange = (tabId) => {
-    setActiveTab(tabId);
-    try {
-      localStorage.setItem('datax_settings_active_tab', tabId);
-    } catch {}
-  };
-
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [companyName, setCompanyName] = useState('DG');
-  const [tenantId, setTenantId] = useState('tenant_enterprise');
-  const [dataResidency, setDataResidency] = useState('AWS us-east-2 (Ohio)');
-  const [cronExpression, setCronExpression] = useState('0 */6 * * *');
-  const [emailAlerts, setEmailAlerts] = useState('data-oncall@enterprise.io, s.chen@enterprise.io');
-  const [slackWebhook, setSlackWebhook] = useState('https://hooks.slack.com/services/...');
-  const [apiKey, setApiKey] = useState('dx_live_303d55...dc29');
-  const [savedBanner, setSavedBanner] = useState('');
-  const [copiedKey, setCopiedKey] = useState(false);
-  const [isRotateModalOpen, setIsRotateModalOpen] = useState(false);
-  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
-
-  // Timezone & Locale prefs
-  const [timezone, setTimezone] = useState(() => localStorage.getItem('datax_timezone_pref') || 'UTC');
-  const [language, setLanguage] = useState(() => localStorage.getItem('datax_locale_pref') || 'English (United States)');
-
-  const [teamMembers, setTeamMembers] = useState([
-    { id: 'usr_1', name: 'Tenant administrator', email: 'admin@enterprise.io', role: 'Tenant admin', status: 'Active' },
-    { id: 'usr_2', name: 'Sarah Chen', email: 's.chen@enterprise.io', role: 'Data steward', status: 'Active' },
-    { id: 'usr_3', name: 'Marcus Vance', email: 'm.vance@enterprise.io', role: 'Security auditor', status: 'Active' }
-  ]);
-
-  const [newMemberEmail, setNewMemberEmail] = useState('');
-  const [newMemberRole, setNewMemberRole] = useState('Data steward');
+  const [settings, setSettings] = useState(null);
+  const [draft, setDraft] = useState({});
+  const [timezone, setTimezone] = useState(() => preference('datax_timezone_pref', 'UTC'));
+  const [language, setLanguage] = useState(() => preference('datax_locale_pref', languages[0]));
+  const [notice, setNotice] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState(null);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState(roles[1][0]);
 
   useEffect(() => {
-    loadSettings();
-  }, []);
-
-  const loadSettings = async () => {
-    setLoading(true);
-    try {
-      const res = await api.get('/settings/tenant');
-      if (res?.settings) {
-        const s = res.settings;
-        if (s.company_name) setCompanyName(s.company_name);
-        if (s.tenant_id) setTenantId(s.tenant_id);
-        if (s.data_residency) setDataResidency(s.data_residency);
-        if (s.cron_expression) setCronExpression(s.cron_expression);
-        if (s.email_alerts) setEmailAlerts(s.email_alerts);
-        if (s.slack_webhook !== undefined) setSlackWebhook(s.slack_webhook || '');
-        if (Array.isArray(s.team_members) && s.team_members.length > 0) setTeamMembers(s.team_members);
-        if (s.api_key) setApiKey(s.api_key);
+    let current = true;
+    api.get('/settings/tenant').then(result => {
+      if (!result?.settings) throw new Error('Invalid settings response');
+      if (current) {
+        const saved = result.settings;
+        const region = regions.find(([id, label]) => [id, label].includes(saved.data_residency));
+        setDraft({ ...saved, data_residency: region?.[0] ?? saved.data_residency });
+        setSettings(saved);
       }
-    } catch (e) {
-      console.warn('Failed loading tenant settings:', e);
-    } finally {
-      setLoading(false);
-    }
-  };
+    }).catch(() => {
+      if (current) setLoadFailed(true);
+    });
+    return () => { current = false; };
+  }, [loadAttempt]);
 
-  const handleSave = async () => {
-    setSaving(true);
+  function changeTab(id) {
+    setTab(id);
+    setNotice(null);
+    try { localStorage.setItem('datax_settings_active_tab', id); } catch {}
+  }
+
+  function edit(key, value) {
+    setDraft(previous => ({ ...previous, [key]: value }));
+  }
+
+  async function mutate(request, success, apply) {
+    setBusy(true);
+    setNotice(null);
     try {
-      const payload = {
-        company_name: companyName,
-        data_residency: dataResidency,
-        cron_expression: cronExpression,
-        email_alerts: emailAlerts,
-        slack_webhook: slackWebhook,
-        team_members: teamMembers,
-        api_key: apiKey
-      };
-      await api.post('/settings/tenant', payload);
-      setSavedBanner('Settings saved successfully.');
-      setTimeout(() => setSavedBanner(''), 3000);
-    } catch (err) {
-      setSavedBanner(`Failed to save: ${err.message}`);
-      setTimeout(() => setSavedBanner(''), 4000);
+      const result = await request();
+      apply(result);
+      setNotice({ text: success });
+    } catch (error) {
+      setNotice({ text: error.message || 'The settings could not be updated.', error: true });
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
-  };
+  }
 
-  const handleCopyKey = () => {
-    navigator.clipboard?.writeText(apiKey);
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
-  };
-
-  const handleConfirmRotation = async () => {
-    setIsRotateModalOpen(false);
-    try {
-      const res = await api.post('/settings/apikeys/rotate');
-      if (res?.apiKey) {
-        setApiKey(res.apiKey);
-      } else {
-        const randomHex = Math.random().toString(36).substring(2, 10);
-        setApiKey(`dx_live_${randomHex}...${Math.random().toString(36).substring(2, 6)}`);
+  function save(event, fields) {
+    event.preventDefault();
+    const updates = Object.fromEntries(fields.map(key => [key, draft[key]]));
+    if (fields.includes('cron_expression')) {
+      const cron = (updates.cron_expression || '').trim().replace(/\s+/g, ' ');
+      if (cron.split(' ').length !== 5) {
+        setNotice({ text: 'Enter a five-field cron expression in UTC.', error: true });
+        return;
       }
-      setSavedBanner('API key rotated. Scheduled pipelines must update credentials.');
-      setTimeout(() => setSavedBanner(''), 4000);
-    } catch (err) {
-      setSavedBanner(`Rotation failed: ${err.message}`);
-      setTimeout(() => setSavedBanner(''), 4000);
+      updates.cron_expression = cron;
     }
-  };
+    mutate(() => api.post('/settings/tenant', updates), 'Settings saved.', result => {
+      if (!result?.settings) throw new Error('The server did not confirm the save.');
+      setSettings(result.settings);
+      if (fields.includes('company_name')) {
+        try {
+          localStorage.setItem('datax_timezone_pref', timezone);
+          localStorage.setItem('datax_locale_pref', language);
+        } catch {
+          throw new Error('Organization settings saved. This browser could not store your timezone and language preferences.');
+        }
+      }
+    });
+  }
 
-  const handleAddMember = async (e) => {
-    e.preventDefault();
-    if (!newMemberEmail.trim()) return;
-    try {
-      const newMember = {
-        id: `usr_${Date.now()}`,
-        name: newMemberEmail.split('@')[0],
-        email: newMemberEmail.trim(),
-        role: newMemberRole,
-        status: 'Active'
-      };
-      setTeamMembers(prev => [...prev, newMember]);
-      setNewMemberEmail('');
-      setIsInviteModalOpen(false);
-      setSavedBanner('Team member invited successfully.');
-      setTimeout(() => setSavedBanner(''), 3000);
-    } catch (err) {
-      setSavedBanner(`Failed to invite: ${err.message}`);
-      setTimeout(() => setSavedBanner(''), 4000);
-    }
-  };
+  function updateTeam(request, message, membersFrom) {
+    mutate(request, message, result => {
+      const members = membersFrom(result);
+      if (!Array.isArray(members)) throw new Error('The server did not confirm the team update.');
+      setSettings(previous => ({ ...previous, team_members: members }));
+      setDialog(null);
+    });
+  }
 
-  const handleRemoveMember = (id) => {
-    setTeamMembers(prev => prev.filter(m => m.id !== id));
-  };
-
-  const handleRoleChange = (id, newRole) => {
-    setTeamMembers(prev => prev.map(m => m.id === id ? { ...m, role: newRole } : m));
-  };
+  const members = settings?.team_members ?? [];
+  const key = settings?.api_key;
+  const maskedKey = key ? (key.includes('...') || key.length <= 16 ? key : `${key.slice(0, 14)}...${key.slice(-4)}`) : '';
+  const savedCron = settings?.cron_expression;
+  const cronDescription = savedCron === '0 */6 * * *'
+    ? 'Every 6 hours at minute 0 (00:00, 06:00, 12:00, 18:00 UTC).'
+    : presets.find(([value]) => value === savedCron)?.[2] ?? (savedCron ? `${savedCron} (UTC)` : 'No schedule configured.');
+  const dismiss = () => setDialog(null);
+  const noticeBox = notice && (
+    <p role={notice.error ? 'alert' : 'status'} className={`rounded-xl px-3.5 py-2.5 text-sm ${notice.error ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}</p>
+  );
 
   return (
-    <DataXAppShell onSwitchToMarketing={onSwitchToMarketing}>
-      <main className="max-w-[1400px] mx-auto px-6 py-8 font-sans">
-        {/* Toast Alert Banner */}
-        {savedBanner && (
-          <div className="mb-6 p-4 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold flex items-center justify-between shadow-sm animate-in fade-in duration-200">
-            <span>{savedBanner}</span>
-            <button onClick={() => setSavedBanner('')} className="text-xs font-bold underline cursor-pointer">
-              Dismiss
+    <section aria-labelledby="settings-title" className="min-h-[var(--studio-content-height,calc(100vh-7rem))] bg-[#F3F4F8] text-[#0B1120] dark:bg-[#141416] dark:text-slate-100">
+      <header className="border-b border-[#DFE3ED] bg-white px-4 py-6 sm:px-8 xl:pt-[68px]">
+        <h1 id="settings-title" className="text-[34px] font-bold leading-tight tracking-tight">Settings</h1>
+        <p className={`mt-2 text-sm ${muted}`}>Organization details, access control, pipeline schedules and alert channels.</p>
+      </header>
+
+      <div className="grid grid-cols-1 items-start gap-6 px-4 py-7 sm:px-8 md:grid-cols-[minmax(170px,17.45%)_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="grid gap-0.5 sm:grid-cols-2 md:grid-cols-1">
+          {tabs.map(([id, label, Icon]) => (
+            <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => changeTab(id)} className={`flex min-h-[38px] items-center gap-3 rounded-[10px] px-3.5 py-2 text-start text-sm ${tab === id ? `${softBlue} text-[#2D50F4] dark:text-blue-300` : `${muted} hover:bg-slate-500/10`}`}>
+              <Icon size={15} className="shrink-0" aria-hidden="true" />{label}
             </button>
-          </div>
-        )}
+          ))}
+        </nav>
 
-        {/* Page Header (Matching 08.1 Settings · Organization.png) */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-[#0A0F1F] tracking-tight">
-            Settings
-          </h1>
-          <p className="text-sm text-[#5F6678] mt-1.5 font-medium">
-            Organization details, access control, pipeline schedules and alert channels.
-          </p>
-        </div>
-
-        {/* 2-Column Layout: Sidebar Nav + Content Card */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-          {/* Left Vertical Nav (Matching 08.1) */}
-          <div className="md:col-span-3 space-y-1">
-            {[
-              { id: 'general', label: 'Organization & profile', icon: FileText },
-              { id: 'scheduling', label: 'Pipeline schedules', icon: Clock },
-              { id: 'alerts', label: 'Alerts & webhooks', icon: Bell },
-              { id: 'team', label: 'Team & roles', icon: Shield },
-              { id: 'apikeys', label: 'API keys & secrets', icon: Plug }
-            ].map(tab => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => handleTabChange(tab.id)}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-left transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-[#EFF4FF] text-[#2D55F5]'
-                      : 'text-[#5F6678] hover:bg-slate-100 hover:text-[#0A0F1F]'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#2D55F5]' : 'text-[#5F6678]'}`} />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right Main Content Card */}
-          <div className="md:col-span-9">
-            {/* 08.1 Settings · Organization & profile */}
-            {activeTab === 'general' && (
-              <div className="bg-white border border-[#E3E6EE] rounded-[24px] p-8 shadow-xs space-y-6">
-                <h2 className="text-base font-bold text-[#0A0F1F]">
-                  Organization & profile
-                </h2>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                  {/* Company / organization */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                      Company / organization
-                    </label>
-                    <input
-                      type="text"
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      className="w-full px-4 py-2.5 bg-white border border-[#CDD2DE] rounded-xl text-sm font-medium text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5]"
-                    />
-                  </div>
-
-                  {/* Tenant ID */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                      Tenant ID
-                    </label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={tenantId}
-                      className="w-full px-4 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm font-mono text-[#5F6678] cursor-not-allowed select-all"
-                    />
-                  </div>
-
-                  {/* Default data residency */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                      Default data residency
-                    </label>
-                    <select
-                      value={dataResidency}
-                      onChange={(e) => setDataResidency(e.target.value)}
-                      className="w-full px-4 py-2.5 bg-white border border-[#CDD2DE] rounded-xl text-sm font-medium text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5] cursor-pointer"
-                    >
-                      <option value="AWS us-east-2 (Ohio)">AWS us-east-2 (Ohio)</option>
-                      <option value="AWS eu-central-1 (Frankfurt)">AWS eu-central-1 (Frankfurt)</option>
-                      <option value="Azure India Central (Pune)">Azure India Central (Pune)</option>
-                    </select>
-                    <p className="text-[11px] text-[#5F6678] mt-1.5 font-medium">
-                      Also: AWS eu-central-1 (Frankfurt), Azure India Central (Pune)
-                    </p>
-                  </div>
-
-                  {/* Environment tier */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                      Environment tier
-                    </label>
-                    <div className="pt-1">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        Production enterprise v2.5.0
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Timezone for audit & logs */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                      Timezone for audit & logs
-                    </label>
-                    <select
-                      value={timezone}
-                      onChange={(e) => {
-                        setTimezone(e.target.value);
-                        localStorage.setItem('datax_timezone_pref', e.target.value);
-                      }}
-                      className="w-full px-4 py-2.5 bg-white border border-[#CDD2DE] rounded-xl text-sm font-medium text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5] cursor-pointer"
-                    >
-                      <option value="UTC">UTC</option>
-                      <option value="America/New_York">America/New_York (EST / EDT)</option>
-                      <option value="America/Chicago">America/Chicago (CST / CDT)</option>
-                      <option value="America/Los_Angeles">America/Los_Angeles (PST / PDT)</option>
-                      <option value="Europe/London">Europe/London (GMT / BST)</option>
-                      <option value="Europe/Frankfurt">Europe/Frankfurt (CET / CEST)</option>
-                      <option value="Asia/Kolkata">Asia/Kolkata (IST - UTC+5:30)</option>
-                      <option value="Asia/Tokyo">Asia/Tokyo (JST - UTC+9:00)</option>
-                    </select>
-                  </div>
-
-                  {/* Language */}
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                      Language
-                    </label>
-                    <select
-                      value={language}
-                      onChange={(e) => {
-                        setLanguage(e.target.value);
-                        localStorage.setItem('datax_locale_pref', e.target.value);
-                      }}
-                      className="w-full px-4 py-2.5 bg-white border border-[#CDD2DE] rounded-xl text-sm font-medium text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5] cursor-pointer"
-                    >
-                      <option value="English (United States)">English (United States)</option>
-                      <option value="English (United Kingdom)">English (United Kingdom)</option>
-                      <option value="Deutsch (Germany)">Deutsch (Germany)</option>
-                      <option value="Français (France)">Français (France)</option>
-                      <option value="日本語 (Japan)">日本語 (Japan)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="pt-4 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={handleSave}
-                    disabled={saving}
-                    className="px-6 py-2.5 rounded-xl bg-[#2D55F5] hover:bg-blue-600 text-white font-semibold text-xs transition-all cursor-pointer shadow-xs disabled:opacity-50"
-                  >
-                    {saving ? 'Saving...' : 'Save changes'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 08.2 Settings · Pipeline schedules */}
-            {activeTab === 'scheduling' && (
-              <div className="bg-white border border-[#E3E6EE] rounded-[24px] p-8 shadow-xs space-y-6">
-                <div>
-                  <h2 className="text-base font-bold text-[#0A0F1F]">
-                    Pipeline scheduling
-                  </h2>
-                  <p className="text-xs text-[#5F6678] mt-1 font-medium">
-                    Run cleaning and SAP reconciliation on a recurring cron schedule
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                    Cron expression (5-field, UTC)
-                  </label>
-                  <input
-                    type="text"
-                    value={cronExpression}
-                    onChange={(e) => setCronExpression(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-white border border-[#CDD2DE] rounded-xl text-sm font-mono text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5]"
-                  />
-                </div>
-
-                {/* Blue info callout matching 08.2 */}
-                <div className="bg-[#EFF4FF] border border-[#D0E1FD] rounded-xl p-4 flex items-center gap-3">
-                  <Clock className="w-4 h-4 text-[#2D55F5] shrink-0" />
-                  <div>
-                    <h4 className="text-xs font-bold text-[#0A0F1F]">
-                      Current schedule
-                    </h4>
-                    <p className="text-xs text-[#5F6678] mt-0.5">
-                      Every 6 hours at minute 0 (00:00, 06:00, 12:00, 18:00 UTC).
-                    </p>
-                  </div>
-                </div>
-
-                {/* Presets row */}
-                <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                  <span className="text-[#5F6678] font-medium mr-1">Presets</span>
-                  <button
-                    type="button"
-                    onClick={() => setCronExpression('0 * * * *')}
-                    className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-[#CDD2DE] rounded-full text-xs font-semibold text-[#0A0F1F] transition-colors cursor-pointer"
-                  >
-                    Hourly · 0 * * * *
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCronExpression('0 0 * * *')}
-                    className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-[#CDD2DE] rounded-full text-xs font-semibold text-[#0A0F1F] transition-colors cursor-pointer"
-                  >
-                    Daily at midnight · 0 0 * * *
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCronExpression('0 8 * * 1')}
-                    className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-[#CDD2DE] rounded-full text-xs font-semibold text-[#0A0F1F] transition-colors cursor-pointer"
-                  >
-                    Weekly Mon 08:00 UTC
-                  </button>
-                </div>
-
-                <div className="pt-4 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={handleSave}
-                    disabled={saving}
-                    className="px-6 py-2.5 rounded-xl bg-[#2D55F5] hover:bg-blue-600 text-white font-semibold text-xs transition-all cursor-pointer shadow-xs disabled:opacity-50"
-                  >
-                    {saving ? 'Updating...' : 'Update schedule'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 08.3 Settings · Alerts & webhooks */}
-            {activeTab === 'alerts' && (
-              <div className="bg-white border border-[#E3E6EE] rounded-[24px] p-8 shadow-xs space-y-6">
-                <div>
-                  <h2 className="text-base font-bold text-[#0A0F1F]">
-                    Alert channels & escalation
-                  </h2>
-                  <p className="text-xs text-[#5F6678] mt-1 font-medium">
-                    Notify on quarantine violations or pipeline circuit-breaker trips
-                  </p>
-                </div>
-
-                <div className="space-y-5">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                      Email recipients (comma-separated)
-                    </label>
-                    <input
-                      type="text"
-                      value={emailAlerts}
-                      onChange={(e) => setEmailAlerts(e.target.value)}
-                      className="w-full px-4 py-2.5 bg-white border border-[#CDD2DE] rounded-xl text-sm font-medium text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0A0F1F] mb-2">
-                      Slack incoming webhook URL
-                    </label>
-                    <input
-                      type="text"
-                      value={slackWebhook}
-                      onChange={(e) => setSlackWebhook(e.target.value)}
-                      className="w-full px-4 py-2.5 bg-white border border-[#CDD2DE] rounded-xl text-sm font-mono text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5]"
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-4 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={handleSave}
-                    disabled={saving}
-                    className="px-6 py-2.5 rounded-xl bg-[#2D55F5] hover:bg-blue-600 text-white font-semibold text-xs transition-all cursor-pointer shadow-xs disabled:opacity-50"
-                  >
-                    {saving ? 'Saving...' : 'Save channels'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 08.4 Settings · Team & roles */}
-            {activeTab === 'team' && (
-              <div className="bg-white border border-[#E3E6EE] rounded-[24px] p-8 shadow-xs space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-bold text-[#0A0F1F]">
-                      Team & role-based access
-                    </h2>
-                    <p className="text-xs text-[#5F6678] mt-1 font-medium">
-                      Permissions for data stewards, pipeline engineers and auditors
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsInviteModalOpen(true)}
-                    className="px-4 py-2 rounded-xl bg-[#2D55F5] hover:bg-blue-600 text-white font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Invite member</span>
-                  </button>
-                </div>
-
-                {/* 4 Role Definition Cards (Matching 08.4) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5">
-                    <h4 className="text-xs font-bold text-[#0A0F1F]">Tenant admin</h4>
-                    <p className="text-[11px] text-[#5F6678] mt-1 leading-relaxed">Full control incl. licenses & SIEM</p>
-                  </div>
-                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5">
-                    <h4 className="text-xs font-bold text-[#0A0F1F]">Data steward</h4>
-                    <p className="text-[11px] text-[#5F6678] mt-1 leading-relaxed">Review and resolve quarantine</p>
-                  </div>
-                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5">
-                    <h4 className="text-xs font-bold text-[#0A0F1F]">Security auditor</h4>
-                    <p className="text-[11px] text-[#5F6678] mt-1 leading-relaxed">Audit ledger and exports</p>
-                  </div>
-                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5">
-                    <h4 className="text-xs font-bold text-[#0A0F1F]">Read-only viewer</h4>
-                    <p className="text-[11px] text-[#5F6678] mt-1 leading-relaxed">View workflows and runs</p>
-                  </div>
-                </div>
-
-                {/* Team Members Table (Matching 08.4) */}
-                <div className="border border-[#E2E8F0] rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[#5F6678] text-[10px] font-bold tracking-wider uppercase">
-                      <tr>
-                        <th className="py-3 px-4">NAME & EMAIL</th>
-                        <th className="py-3 px-4">ROLE</th>
-                        <th className="py-3 px-4">STATUS</th>
-                        <th className="py-3 px-4 text-right"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2E8F0]">
-                      {teamMembers.map((m) => (
-                        <tr key={m.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="py-3 px-4">
-                            <p className="font-bold text-[#0A0F1F] text-xs">{m.name}</p>
-                            <p className="text-[11px] text-[#5F6678] font-mono mt-0.5">{m.email}</p>
-                          </td>
-                          <td className="py-3 px-4">
-                            <select
-                              value={m.role}
-                              onChange={(e) => handleRoleChange(m.id, e.target.value)}
-                              className="px-3 py-1.5 bg-white border border-[#CDD2DE] rounded-lg text-xs font-medium text-[#0A0F1F] cursor-pointer"
-                            >
-                              <option value="Tenant admin">Tenant admin</option>
-                              <option value="Data steward">Data steward</option>
-                              <option value="Security auditor">Security auditor</option>
-                              <option value="Read-only viewer">Read-only viewer</option>
-                            </select>
-                          </td>
-                          <td className="py-3 px-4">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                              Active
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveMember(m.id)}
-                              className="text-xs font-semibold text-[#5F6678] hover:text-rose-600 transition-colors cursor-pointer"
-                            >
-                              Remove
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* 08.5 Settings · API keys & secrets */}
-            {activeTab === 'apikeys' && (
-              <div className="bg-white border border-[#E3E6EE] rounded-[24px] p-8 shadow-xs space-y-6">
-                <div>
-                  <h2 className="text-base font-bold text-[#0A0F1F]">
-                    API keys & secrets
-                  </h2>
-                  <p className="text-xs text-[#5F6678] mt-1 font-medium">
-                    Automated pipelines authenticate with signed bearer tokens
-                  </p>
-                </div>
-
-                {/* API Key Box matching 08.5 */}
-                <div className="border border-[#E2E8F0] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-xl bg-[#EFF4FF] border border-[#D0E1FD] flex items-center justify-center text-[#2D55F5] shrink-0">
-                      <Plug className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-[#0A0F1F]">
-                          Production secret key
-                        </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          Active
-                        </span>
-                      </div>
-                      <p className="text-xs font-mono font-bold text-[#0A0F1F] mt-1 select-all">
-                        {apiKey}
-                      </p>
-                      <p className="text-[11px] text-[#5F6678] mt-0.5">
-                        Created 23 Oct 2026 · hardware encrypted
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCopyKey}
-                      className="w-8 h-8 rounded-lg border border-[#CDD2DE] bg-white hover:bg-slate-50 flex items-center justify-center text-[#5F6678] transition-colors cursor-pointer"
-                      title="Copy API key"
-                    >
-                      {copiedKey ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsRotateModalOpen(true)}
-                      className="px-3.5 py-1.5 rounded-full border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
-                      <span>Roll & rotate</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Amber Warning Banner (Matching 08.5) */}
-                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 flex items-center gap-3 text-xs text-amber-900">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    Rotating the key invalidates it immediately for every scheduled pipeline. Update your integrations before you confirm.
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 08.6 Confirm Key Rotation Modal */}
-        {isRotateModalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4">
-            <div className="bg-white rounded-[24px] border border-[#E3E6EE] shadow-2xl max-w-md w-full p-6 text-left font-sans animate-in zoom-in-95 duration-150">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#EFF4FF] border border-[#D0E1FD] flex items-center justify-center text-[#2D55F5]">
-                    <Plug className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-semibold text-[#5F6678] block">
-                      Confirmation
-                    </span>
-                    <h3 className="text-base font-bold text-[#0A0F1F]">
-                      Rotate the production key?
-                    </h3>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsRotateModalOpen(false)}
-                  className="w-7 h-7 rounded-full text-slate-400 hover:text-slate-600 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="py-4 text-xs text-[#5F6678] leading-relaxed border-t border-b border-[#F1F3F7] my-4">
-                <code className="font-mono font-semibold text-[#0A0F1F]">{apiKey}</code> stops working as soon as you confirm. Scheduled pipelines using it will fail until they get the new key.
-              </div>
-
-              <div className="flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsRotateModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-[#5F6678] hover:text-[#0A0F1F] transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmRotation}
-                  className="px-4 py-2 rounded-full border border-rose-300 text-rose-600 hover:bg-rose-50 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
-                >
-                  <RotateCw className="w-3.5 h-3.5" />
-                  <span>Rotate key</span>
-                </button>
-              </div>
+        <div className="min-w-0 space-y-4 rounded-[20px] border border-[#DFE3ED] bg-white p-5 shadow-sm sm:p-6 dark:border-white/10">
+          {notice && !dialog && noticeBox}
+          {!settings && (loadFailed ? (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <p>Couldn’t load settings.</p>
+              <button type="button" className={primaryButton} onClick={() => { setLoadFailed(false); setLoadAttempt(attempt => attempt + 1); }}>Retry</button>
             </div>
-          </div>
-        )}
+          ) : <p role="status" className={`text-sm ${muted}`}>Loading settings…</p>)}
 
-        {/* Invite Team Member Modal */}
-        {isInviteModalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4">
-            <div className="bg-white rounded-[24px] border border-[#E3E6EE] shadow-2xl max-w-md w-full p-6 text-left font-sans animate-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold text-[#0A0F1F]">
-                  Invite team member
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsInviteModalOpen(false)}
-                  className="w-7 h-7 rounded-full text-slate-400 hover:text-slate-600 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleAddMember} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0A0F1F] mb-1.5">
-                    Email address
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="teammate@enterprise.io"
-                    value={newMemberEmail}
-                    onChange={(e) => setNewMemberEmail(e.target.value)}
-                    className="w-full px-3.5 py-2 bg-white border border-[#CDD2DE] rounded-xl text-xs font-medium text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#0A0F1F] mb-1.5">
-                    Role assignment
-                  </label>
-                  <select
-                    value={newMemberRole}
-                    onChange={(e) => setNewMemberRole(e.target.value)}
-                    className="w-full px-3.5 py-2 bg-white border border-[#CDD2DE] rounded-xl text-xs font-medium text-[#0A0F1F] focus:outline-none focus:border-[#2D55F5] cursor-pointer"
-                  >
-                    <option value="Tenant admin">Tenant admin</option>
-                    <option value="Data steward">Data steward</option>
-                    <option value="Security auditor">Security auditor</option>
-                    <option value="Read-only viewer">Read-only viewer</option>
+          {settings && tab === 'general' && (
+            <form className="space-y-[18px]" onSubmit={event => save(event, ['company_name', 'data_residency'])}>
+              <h2 className="text-base font-semibold">Organization &amp; profile</h2>
+              <div className="grid gap-x-4 gap-y-[18px] lg:grid-cols-2">
+                <Field label="Company / organization"><input className={fieldClass} required value={draft.company_name ?? ''} onChange={event => edit('company_name', event.target.value)} /></Field>
+                <Field label="Tenant ID"><input readOnly className={`${fieldClass} !bg-[#F6F7F9] dark:!bg-[#25252D] ${muted}`} value={settings.tenant_id ?? ''} /></Field>
+                <Field label="Default data residency">
+                  <select className={fieldClass} value={draft.data_residency ?? ''} onChange={event => edit('data_residency', event.target.value)}>
+                    {!regions.some(([id]) => id === draft.data_residency) && <option value={draft.data_residency ?? ''}>{draft.data_residency || 'Select a region'}</option>}
+                    {regions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
-                </div>
+                  <span className={`block text-xs ${muted}`}>Also available · {regions.filter(([id]) => id !== draft.data_residency).map(([, label]) => label).join(', ')}</span>
+                </Field>
+                <div className="space-y-1.5 text-sm font-medium"><p>Environment tier</p><span className={badge}>{settings.environment_tier || 'Production enterprise v2.5.0'}</span></div>
+                <Field label="Timezone for audit & logs">
+                  <select className={fieldClass} value={timezone} onChange={event => setTimezone(event.target.value)}>
+                    {[...new Set([...timezones, timezone])].map(value => <option key={value}>{value}</option>)}
+                  </select>
+                </Field>
+                <Field label="Language"><select className={fieldClass} value={language} onChange={event => setLanguage(event.target.value)}>{languages.map(value => <option key={value}>{value}</option>)}</select></Field>
+              </div>
+              <div className="flex justify-end"><button disabled={busy} className={`${primaryButton} !rounded-full`}>Save changes</button></div>
+            </form>
+          )}
 
-                <div className="flex items-center justify-end gap-3 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsInviteModalOpen(false)}
-                    className="px-4 py-2 text-xs font-semibold text-[#5F6678] hover:text-[#0A0F1F] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 rounded-xl bg-[#2D55F5] hover:bg-blue-600 text-white font-semibold text-xs transition-all cursor-pointer shadow-xs"
-                  >
-                    Send invitation
-                  </button>
+          {settings && tab === 'scheduling' && (
+            <form className="space-y-[18px]" onSubmit={event => save(event, ['cron_expression'])}>
+              <div><h2 className="text-base font-semibold">Pipeline scheduling</h2><p className={`mt-0.5 text-xs ${muted}`}>Run cleaning and SAP reconciliation on a recurring cron schedule</p></div>
+              <Field label="Cron expression (5-field, UTC)"><input required className={fieldClass} value={draft.cron_expression ?? ''} onChange={event => edit('cron_expression', event.target.value)} /></Field>
+              <div className={`flex gap-3 rounded-[14px] p-3.5 text-sm ${softBlue}`}>
+                <Clock size={15} className="mt-0.5 shrink-0 text-[#2D50F4] dark:text-blue-300" />
+                <div><p className="font-medium text-[#2D50F4] dark:text-blue-300">Current schedule</p><p className={`mt-1 ${muted}`}>{cronDescription}</p></div>
+              </div>
+              <div className={`flex flex-wrap items-center gap-2 text-xs ${muted}`}>
+                <span>Presets</span>
+                {presets.map(([value, label]) => <button type="button" key={value} onClick={() => edit('cron_expression', value)} className="rounded-full border border-[#DFE3ED] px-3 py-1.5 hover:bg-slate-500/10 dark:border-white/15">{label}</button>)}
+              </div>
+              <div className="flex justify-end"><button disabled={busy} className={primaryButton}>Update schedule</button></div>
+            </form>
+          )}
+
+          {settings && tab === 'alerts' && (
+            <form className="space-y-[18px]" onSubmit={event => save(event, ['email_alerts', 'slack_webhook'])}>
+              <div><h2 className="text-base font-semibold">Alert channels &amp; escalation</h2><p className={`mt-0.5 text-xs ${muted}`}>Notify on quarantine violations or pipeline circuit-breaker trips</p></div>
+              <Field label="Email recipients (comma-separated)"><input className={fieldClass} type="email" multiple value={draft.email_alerts ?? ''} onChange={event => edit('email_alerts', event.target.value)} /></Field>
+              <Field label="Slack incoming webhook URL"><input className={fieldClass} type="password" autoComplete="off" placeholder="https://hooks.slack.com/services/..." value={draft.slack_webhook ?? ''} onChange={event => edit('slack_webhook', event.target.value)} /></Field>
+              <div className="flex justify-end"><button disabled={busy} className={`${primaryButton} min-w-40`}>Save channels</button></div>
+            </form>
+          )}
+
+          {settings && tab === 'team' && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-base font-semibold">Team &amp; role-based access</h2><p className={`mt-0.5 text-xs ${muted}`}>Permissions for data stewards, pipeline engineers and auditors</p></div>
+                <button type="button" disabled={busy} className={primaryButton} onClick={() => { setNotice(null); setDialog('invite'); }}><Plus size={16} /> Invite member</button>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+                {roles.map(([role, description]) => (
+                  <div key={role} className={`rounded-xl p-3 ${softBlue}`}>
+                    <h3 className="text-sm font-medium">{role}</h3><p className={`mt-0.5 text-xs ${muted}`}>{description}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="relative overflow-x-auto rounded-2xl border border-[#DFE3ED] dark:border-white/10">
+                <table className="w-full text-left text-sm">
+                  <thead className={`border-b border-[#DFE3ED] text-xs uppercase tracking-wide dark:border-white/10 ${surface} ${muted}`}>
+                    <tr>{['Name & email', 'Role', 'Status', ''].map(label => <th scope="col" key={label} className="whitespace-nowrap px-3.5 py-2.5 font-medium">{label || <span className="sr-only">Actions</span>}</th>)}</tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#DFE3ED] dark:divide-white/10">
+                    {members.length === 0 && <tr><td colSpan={4} className={`px-4 py-6 text-center ${muted}`}>No team members listed.</td></tr>}
+                    {members.map(member => (
+                      <tr key={member.id}>
+                        <td className="px-3.5 py-2.5"><p className="font-medium">{member.name}</p><p className={`text-xs ${muted}`}>{member.email}</p></td>
+                        <td className="w-1/3 min-w-40 px-3.5 py-2.5"><select className={fieldClass} disabled={busy} aria-label={`Role for ${member.name || member.email}`} value={roles.find(([role]) => role.toLowerCase() === member.role?.toLowerCase())?.[0] || member.role || ''} onChange={event => {
+                          const newMembers = members.map(item => item.id === member.id ? { ...item, role: event.target.value } : item);
+                          updateTeam(() => api.post('/settings/tenant', { team_members: newMembers }), 'Team role updated.', result => result?.settings?.team_members);
+                        }}>
+                          {!roles.some(([role]) => role.toLowerCase() === member.role?.toLowerCase()) && <option value={member.role || ''}>{member.role || 'Select a role'}</option>}
+                          {roles.map(([role]) => <option key={role}>{role}</option>)}
+                        </select></td>
+                        <td className="px-3.5 py-2.5"><span className={member.status === 'Active' ? badge : `rounded-full px-2 py-0.5 text-xs ${surface}`}>{member.status || '—'}</span></td>
+                        <td className="px-3.5 py-2.5"><button type="button" disabled={busy} className="text-[#2D50F4] hover:underline dark:text-blue-300" onClick={() => { setNotice(null); setDialog({ member }); }}>Remove<span className="sr-only"> {member.name}</span></button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {settings && tab === 'apikeys' && (
+            <>
+              <div><h2 className="text-base font-semibold">API keys &amp; secrets</h2><p className={`mt-0.5 text-xs ${muted}`}>Manage the bearer key configured for pipeline integrations.</p></div>
+              <div className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFE3ED] p-4 dark:border-white/10 ${surface}`}>
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white dark:bg-[#303039]"><Plug size={20} /></span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">Production secret key</p>{key && <span className={badge}>Configured</span>}</div>
+                    <p className={`mt-1 break-all text-xs ${muted}`}>{maskedKey || 'No key configured'}</p>
+                  </div>
                 </div>
-              </form>
-            </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button type="button" aria-label="Copy API key" disabled={!key || key.includes('...') || busy} className="grid size-11 place-items-center rounded-xl border border-[#DFE3ED] bg-white hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-[#303039]" onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(key);
+                      setNotice({ text: 'API key copied.' });
+                    } catch {
+                      setNotice({ text: 'Couldn’t copy the API key.', error: true });
+                    }
+                  }}><Copy size={15} /></button>
+                  <button type="button" disabled={busy} className={dangerButton} onClick={() => { setNotice(null); setDialog('rotate'); }}><RotateCw size={15} /> Roll &amp; rotate</button>
+                </div>
+              </div>
+              <div className="flex gap-3 rounded-[14px] bg-[#FEF2E0] p-3.5 text-sm text-amber-900"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> Update integrations that use this key after rotation.</div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {dialog === 'rotate' && (
+        <Dialog title="Rotate the production key?" subtitle="Confirmation" icon={Plug} dismiss={dismiss} busy={busy}>
+          <div className={`space-y-3 px-6 py-5 text-sm leading-relaxed ${muted}`}>
+            <p>This will replace {maskedKey || 'the configured key'}. Update scheduled pipelines and other integrations that use it.</p>
+            {noticeBox}
           </div>
-        )}
-      </main>
-    </DataXAppShell>
+          <div className="flex flex-wrap justify-end gap-3 border-t border-[#DFE3ED] px-6 py-3.5 dark:border-white/10">
+            <button type="button" autoFocus disabled={busy} className="px-3 text-sm" onClick={dismiss}>Cancel</button>
+            <button type="button" disabled={busy} className={dangerButton} onClick={() => mutate(() => api.post('/settings/apikeys/rotate'), 'API key rotated. Update integrations that use it.', result => {
+              if (!result?.apiKey) throw new Error('The server did not return a replacement key.');
+              setSettings(previous => ({ ...previous, api_key: result.apiKey }));
+              dismiss();
+            })}><RotateCw size={15} /> {busy ? 'Rotating…' : 'Rotate key'}</button>
+          </div>
+        </Dialog>
+      )}
+
+      {dialog === 'invite' && (
+        <Dialog title="Invite team member" dismiss={dismiss} busy={busy}>
+          <form className="space-y-4 p-6" onSubmit={event => {
+            event.preventDefault();
+            updateTeam(() => api.post('/settings/team/invite', { email: inviteEmail.trim(), role: inviteRole }), 'Invitation recorded.', result => result?.team_members);
+          }}>
+            {noticeBox}
+            <Field label="Email address"><input autoFocus required type="email" className={fieldClass} value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} /></Field>
+            <Field label="Role assignment"><select className={fieldClass} value={inviteRole} onChange={event => setInviteRole(event.target.value)}>{roles.map(([role]) => <option key={role}>{role}</option>)}</select></Field>
+            <div className="flex justify-end gap-3"><button type="button" disabled={busy} onClick={dismiss} className="px-3 text-sm">Cancel</button><button disabled={busy} className={primaryButton}>Invite member</button></div>
+          </form>
+        </Dialog>
+      )}
+
+      {dialog?.member && (
+        <Dialog title="Remove team member?" dismiss={dismiss} busy={busy}>
+          <div className="space-y-4 p-6 text-sm">
+            <p>Remove {dialog.member.name || dialog.member.email} from the team list?</p>
+            {noticeBox}
+            <div className="flex justify-end gap-3"><button type="button" autoFocus disabled={busy} onClick={dismiss} className="px-3">Cancel</button><button type="button" disabled={busy} className={dangerButton} onClick={() => updateTeam(() => api.delete(`/settings/team/${encodeURIComponent(dialog.member.id)}`), 'Team member removed.', result => result?.team_members)}>Remove member</button></div>
+          </div>
+        </Dialog>
+      )}
+    </section>
   );
 }

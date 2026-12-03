@@ -265,20 +265,17 @@ export default function FmdCanvasTelemetryDrawer({
           </span>
           {totalUploadedArtifacts === 0 ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
               No files processed yet
             </span>
           ) : (
             <>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#ECFDF5] text-[#127A52] border border-[#A7F3D0]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#12B76A]" />
                 {totalStaged > 0
                   ? `${totalStaged} staged · ${passPct}%`
                   : `${totalSourceRows} rows ingested`}
               </span>
               {zErrorCount > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />
                   {zErrorCount} DLQ / Z_ERRORLOG
                 </span>
               )}

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import LandingNavbar from './components/website/LandingNavbar';
 import Footer from './components/common/Footer';
 import Hero from './components/website/Hero';
+import SecurityPage from './components/website/SecurityPage';
 import ProductsSection from './components/website/ProductsSection';
 import HowItWorksSection from './components/website/HowItWorksSection';
 import UseCasesSection from './components/website/UseCasesSection';
@@ -10,46 +11,27 @@ import ControlSection from './components/website/ControlSection';
 import BookDemoModal from './components/website/BookDemoModal';
 import ErrorBoundary from './components/common/ErrorBoundary';
 const DataXPoc = React.lazy(() => import('./components/poc/DataXPoc'));
+const homeSections = new Set(['how-it-works', 'use-cases', 'for-leaders']);
+const securitySections = new Set(['security-gateway', 'security-access', 'security-audit']);
+
+function landingView() {
+  if (typeof window === 'undefined') return { view: 'website' };
+  const hash = window.location.hash.slice(1).toLowerCase();
+  if (hash === 'security' || securitySections.has(hash)) return { view: 'security', section: securitySections.has(hash) ? hash : undefined };
+  if (hash === 'website' || homeSections.has(hash)) return { view: 'website', section: homeSections.has(hash) ? hash : undefined };
+  if (hash && hash !== '/') return { view: 'poc' };
+  const studio = /poc|cleanflow|canvas|threads|studio/.test(window.location.pathname.toLowerCase());
+  return { view: studio ? 'poc' : 'website' };
+}
 
 export default function App() {
-  const [activeView, setActiveView] = useState(() => {
-    if (typeof window === 'undefined') return 'website';
-    const hash = window.location.hash.toLowerCase();
-    const path = window.location.pathname.toLowerCase();
-    if (hash === '#website') return 'website';
-    if (hash && hash !== '#' && hash !== '#/') return 'poc';
-    if (path.includes('poc') || path.includes('cleanflow') || path.includes('canvas') || path.includes('threads') || path.includes('studio') || path.includes('udi')) return 'poc';
-    return 'website';
-  });
-  const [demoModalOpen, setDemoModalOpen] = useState(false);
+  const [{ view: activeView, section }, setLocation] = useState(landingView);
+  const [demoRequest, setDemoRequest] = useState(null);
+  const onOpenDemo = () => setDemoRequest('demo');
 
   // Sync with URL hash and pathname
   useEffect(() => {
-    const handleLocationChange = () => {
-      const hash = window.location.hash.toLowerCase();
-      const path = window.location.pathname.toLowerCase();
-
-      // Only show marketing website if explicitly on #website or root path with no hash
-      if (hash === '#website') {
-        setActiveView('website');
-      } else if (hash && hash !== '#' && hash !== '#/') {
-        // Any Studio / App route (#canvas, #threads, #workflows, #templates, #connections, #runs, etc.)
-        setActiveView('poc');
-      } else if (
-        path.includes('poc') ||
-        path.includes('cleanflow') ||
-        path.includes('canvas') ||
-        path.includes('threads') ||
-        path.includes('studio') ||
-        path.includes('mapping-studio') ||
-        path.includes('udi-studio') ||
-        path.includes('udi-governance')
-      ) {
-        setActiveView('poc');
-      } else {
-        setActiveView('website');
-      }
-    };
+    const handleLocationChange = () => setLocation(landingView());
 
     handleLocationChange();
     window.addEventListener('hashchange', handleLocationChange);
@@ -60,23 +42,29 @@ export default function App() {
     };
   }, []);
 
-  const handleViewChange = (view) => {
-    setActiveView(view);
-    if (view === 'poc') {
-      window.location.hash = '#poc';
+  useEffect(() => {
+    if (activeView === 'poc') return;
+    if (section) {
+      document.getElementById(section)?.scrollIntoView({ block: 'start', behavior: 'instant' });
     } else {
-      window.location.hash = '#website';
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'instant' });
     }
+  }, [activeView, section]);
+
+  const handleViewChange = (view) => {
+    window.location.hash = view === 'poc' ? '#poc' : '#website';
+    setLocation(landingView());
+    if (view === 'website') window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   return (
-    <div className={`min-h-screen ${activeView === 'website' ? 'bg-[#0A0F1F] text-slate-100 selection:bg-blue-500/20 selection:text-blue-300' : 'bg-[#F8FAFC] text-slate-900 selection:bg-blue-500/20 selection:text-blue-700'} flex flex-col font-sans`}>
+    <div className={`min-h-screen ${activeView !== 'poc' ? 'bg-[#0A0F1F] text-slate-100 selection:bg-blue-500/20 selection:text-blue-300' : 'bg-[#F8FAFC] text-slate-900 selection:bg-blue-500/20 selection:text-blue-700'} flex flex-col font-sans`}>
       {/* Universal Navbar (Only on website view) */}
-      {activeView === 'website' && (
+      {activeView !== 'poc' && (
         <LandingNavbar 
           setActiveView={handleViewChange} 
-          onOpenDemo={() => setDemoModalOpen(true)} 
+          activeView={activeView}
+          onOpenDemo={onOpenDemo}
         />
       )}
 
@@ -90,19 +78,21 @@ export default function App() {
             }>
               <DataXPoc onBackToWebsite={() => handleViewChange('website')} />
             </React.Suspense>
+          ) : activeView === 'security' ? (
+            <SecurityPage activeSection={section} onRequestReview={() => setDemoRequest('security')} />
           ) : (
             <>
               <Hero
-                onOpenDemo={() => setDemoModalOpen(true)} 
+                onOpenDemo={onOpenDemo}
               />
               <ProductsSection 
                 setActiveView={handleViewChange} 
-                onOpenDemo={() => setDemoModalOpen(true)} 
+                onOpenDemo={onOpenDemo}
               />
               <HowItWorksSection />
-              <UseCasesSection onOpenDemo={() => setDemoModalOpen(true)} />
+              <UseCasesSection onOpenDemo={onOpenDemo} />
               <BusinessLeadersSection />
-              <ControlSection onOpenDemo={() => setDemoModalOpen(true)} />
+              <ControlSection onOpenDemo={onOpenDemo} />
             </>
           )}
         </ErrorBoundary>
@@ -115,8 +105,9 @@ export default function App() {
 
       {/* Enterprise Demo Modal */}
       <BookDemoModal 
-        isOpen={demoModalOpen} 
-        onClose={() => setDemoModalOpen(false)} 
+        isOpen={Boolean(demoRequest)}
+        securityReview={demoRequest === 'security'}
+        onClose={() => setDemoRequest(null)}
       />
     </div>
   );

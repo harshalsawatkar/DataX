@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import { Check, AlertTriangle, RefreshCw, Database, Sparkles } from 'lucide-react';
 
 export default function TargetModalPanel({
@@ -17,6 +17,7 @@ export default function TargetModalPanel({
   tgtTestMeta,
   handleTestTargetConnection,
 }) {
+  const gateId = useId();
   const hasDiscoveredTables = Boolean(
     tgtTestMeta?.success && Array.isArray(tgtTestMeta?.tables) && tgtTestMeta.tables.length > 0
   );
@@ -153,19 +154,22 @@ export default function TargetModalPanel({
         </div>
       </div>
 
-      {/* Human Verification Gate Switch */}
-      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-        <div>
-          <span className="text-xs font-bold text-slate-800 block">Commitment Verification Gate</span>
-          <span className="text-[11px] text-slate-500">Enforce review before committing live data to ERP</span>
-        </div>
+      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <span>
+          <span id={`${gateId}-label`} className="block text-xs font-bold text-slate-800">Commitment Verification Gate</span>
+          <span id={`${gateId}-description`} className="text-[11px] text-slate-500">Enforce review before committing live data to ERP</span>
+        </span>
         <input
           type="checkbox"
+          role="switch"
+          aria-labelledby={`${gateId}-label`}
+          aria-describedby={`${gateId}-description`}
           checked={targetVerificationGate}
           onChange={(e) => setTargetVerificationGate(e.target.checked)}
-          className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
+          className="peer sr-only"
         />
-      </div>
+        <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-[#CDD2DE] transition-colors after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform after:content-[''] peer-checked:bg-[#2D55F5] peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-[#2D55F5] peer-focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:after:transition-none" />
+      </label>
     </div>
   );
 }

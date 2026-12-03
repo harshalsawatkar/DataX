@@ -267,12 +267,10 @@ export default function LiveWithAutoFixPage({ onBack }) {
                 </h1>
                 {isPaused ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold border border-amber-200 shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                     Paused
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     Live
                   </span>
                 )}

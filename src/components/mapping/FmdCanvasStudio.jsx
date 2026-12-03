@@ -514,7 +514,6 @@ export default function FmdCanvasStudio({
       statusClass: active
         ? 'bg-[#EBF0FF] text-[#2D55F5] border-[#2D55F5]/30 animate-pulse'
         : 'bg-slate-100 text-slate-600 border-slate-200',
-      dotClass: active ? 'bg-[#2D55F5] animate-ping' : 'bg-slate-400',
       subtitle: node.system || 'Click to configure',
       specs: [],
     };
@@ -530,11 +529,9 @@ export default function FmdCanvasStudio({
         meta.statusClass = allSynced
           ? 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40'
           : 'bg-[#EFF8FF] text-[#175CD3] border-[#B2DDFF]/50';
-        meta.dotClass = allSynced ? 'bg-[#12B76A]' : 'bg-[#2D55F5]';
       } else {
         meta.statusText = 'Upload file';
         meta.statusClass = 'bg-amber-50 text-amber-800 border-amber-200';
-        meta.dotClass = 'bg-amber-500';
       }
       const totalLocalRows = nodeLocalFiles.reduce((acc, f) => acc + (f.rowCount || 0), 0);
       meta.specs = [
@@ -549,7 +546,6 @@ export default function FmdCanvasStudio({
       meta.statusClass = configured
         ? 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40'
         : 'bg-amber-50 text-amber-800 border-amber-200';
-      meta.dotClass = configured ? 'bg-[#12B76A]' : 'bg-amber-500';
       meta.specs = [
         { label: 'Table', value: node.config?.table || 'Not set' },
         { label: 'Rows', value: totalSourceRecords > 0 ? totalSourceRecords.toLocaleString() : '—' },
@@ -562,7 +558,6 @@ export default function FmdCanvasStudio({
         docs.length > 0
           ? 'bg-[#EFF8FF] text-[#175CD3] border-[#B2DDFF]/50'
           : 'bg-slate-100 text-slate-600 border-slate-200';
-      meta.dotClass = docs.length > 0 ? 'bg-[#2D55F5]' : 'bg-slate-400';
       meta.specs = [
         { label: 'Fields', value: totalFields > 0 ? `${totalFields} mapped` : '—' },
         { label: 'Hotspots', value: divergentFields > 0 ? `${divergentFields} divergent` : '0' },
@@ -574,7 +569,6 @@ export default function FmdCanvasStudio({
       meta.statusClass = xrefEnabled
         ? 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40'
         : 'bg-slate-100 text-slate-600 border-slate-200';
-      meta.dotClass = xrefEnabled ? 'bg-[#12B76A]' : 'bg-slate-400';
       meta.specs = [
         { label: 'XREF Tables', value: `${xrefs.length} loaded` },
         { label: 'Override', value: applyCmmsOverride ? 'ON' : 'OFF' },
@@ -587,7 +581,6 @@ export default function FmdCanvasStudio({
         pendingRework > 0
           ? 'bg-[#FEF6EE] text-[#B54708] border-[#FDB022]/40'
           : 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40';
-      meta.dotClass = pendingRework > 0 ? 'bg-[#F79009]' : 'bg-[#12B76A]';
       meta.specs = [
         { label: 'Pending', value: `${pendingRework} item(s)` },
         { label: 'Audit', value: 'RBAC + SHA-256' },
@@ -606,7 +599,6 @@ export default function FmdCanvasStudio({
         latestCommit || totalStaged > 0
           ? 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40'
           : 'bg-slate-100 text-slate-600 border-slate-200';
-      meta.dotClass = latestCommit || totalStaged > 0 ? 'bg-[#12B76A]' : 'bg-slate-400';
       meta.specs = [
         { label: 'Table', value: node.config?.table || 'Auto-derived' },
         { label: 'Staged', value: totalStaged > 0 ? `${preloadReady} ready · ${stagedWarn} warn` : '—' },
@@ -619,7 +611,6 @@ export default function FmdCanvasStudio({
         zErrorCount > 0
           ? 'bg-rose-50 text-rose-700 border-rose-200'
           : 'bg-slate-100 text-slate-600 border-slate-200';
-      meta.dotClass = zErrorCount > 0 ? 'bg-rose-500' : 'bg-slate-400';
       meta.specs = [
         { label: 'Table', value: node.config?.table || 'z_errorlog' },
         { label: 'Isolated', value: `${zErrorCount} row(s)` },
@@ -661,15 +652,6 @@ export default function FmdCanvasStudio({
                         : 'bg-slate-100 text-slate-600 border-slate-200'
                 }`}
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    isSimulatingRun || loading
-                      ? 'bg-[#2D55F5] animate-ping'
-                      : latestCommit || (hasCompletedRun && totalUploadedArtifacts > 0)
-                        ? 'bg-[#127A52]'
-                        : 'bg-slate-400'
-                  }`}
-                />
                 {isSimulatingRun
                   ? 'Running'
                   : latestCommit
@@ -1154,7 +1136,6 @@ export default function FmdCanvasStudio({
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border flex items-center gap-1 shrink-0 ${meta.statusClass}`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dotClass}`} />
                     <span>{meta.statusText}</span>
                   </span>
                 </div>
@@ -1397,7 +1378,6 @@ export default function FmdCanvasStudio({
             <div className="hidden lg:flex pointer-events-auto bg-white/95 dark:bg-[#18181C]/95 backdrop-blur-md rounded-2xl border border-[#CDD2DE] dark:border-white/[0.12] shadow-lg p-2 flex-col gap-1 text-xs">
               <div className="flex items-center justify-between gap-3">
                 <span className="font-semibold text-[10px] text-[#0F172A] dark:text-white flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#127A52] animate-pulse" />
                   Canvas radar · {nodes.length} node(s)
                 </span>
                 <span className="text-[9px] text-slate-400 font-mono">N add · Del remove</span>

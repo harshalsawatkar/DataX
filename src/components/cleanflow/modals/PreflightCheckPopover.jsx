@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, X, RefreshCw, Play, ArrowRight } from 'lucide-react';
 import api from '../../../services/apiClient';
 
-export default function PreflightCheckPopover({ isOpen, onClose, workflowId, top, onFixIssue, onRunSandbox, onRunLive, isExecutingSandbox, isExecutingLive }) {
+export default function PreflightCheckPopover({ isOpen, onClose, workflowId, top, hasTarget, onFixIssue, onRunSandbox, onRunLive, isExecutingSandbox, isExecutingLive }) {
   const [data, setData] = useState(null);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState(false);
@@ -29,10 +29,11 @@ export default function PreflightCheckPopover({ isOpen, onClose, workflowId, top
           const blocked = check.severity === 'blocking';
           const warning = check.severity === 'warning';
           const Icon = blocked ? X : warning ? AlertTriangle : Check;
+          const needsTarget = check.actionTarget === 'connections' && !hasTarget;
           return <div key={check.id} className={`rounded-xl flex items-start gap-2.5 px-2.5 py-3 ${blocked ? 'bg-[#fcedeb]' : warning ? 'bg-[#fff4e3]' : ''}`}>
             <span className={`size-[22px] shrink-0 grid place-items-center rounded-full ${blocked ? 'text-red-600' : warning ? 'text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}><Icon size={13}/></span>
-            <div className="flex-1"><strong className="text-sm font-medium">{check.name}</strong><p className="text-xs text-slate-600 mt-1">{check.message}</p></div>
-            {check.actionText && <button disabled={warning && isExecutingSandbox} className="rounded-full bg-white px-3 py-1.5 shadow-sm text-xs font-medium inline-flex items-center gap-1" onClick={() => { onClose(); if (check.actionTarget === 'sandbox') onRunSandbox(); else onFixIssue(check.targetNodeId, check); }}>{check.actionText.replace(/ →$/, '')}<ArrowRight size={13}/></button>}
+            <div className="flex-1"><strong className="text-sm font-medium">{needsTarget ? 'Target connection missing' : check.name}</strong><p className="text-xs text-slate-600 mt-1">{needsTarget ? 'Add a target to configure where this workflow writes its results.' : check.message}</p></div>
+            {check.actionText && <button type="button" disabled={warning && isExecutingSandbox} className="rounded-full bg-white px-3 py-1.5 shadow-sm text-xs font-medium inline-flex items-center gap-1" onClick={() => { if (check.actionTarget === 'sandbox') onRunSandbox(); else onFixIssue(check.targetNodeId); }}>{needsTarget ? 'Add target' : check.actionText.replace(/ →$/, '')}<ArrowRight size={13}/></button>}
           </div>;
         })}
       </div>

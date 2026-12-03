@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import DataXAppShell from '../components/common/DataXAppShell';
+import React, { useState, useRef } from 'react';
 import { useNavigation } from '../context/NavigationContext';
 import { useRuleEngine } from '../context/RuleEngineContext';
 import { api } from '../services/apiClient';
@@ -14,7 +13,6 @@ import {
   Eye,
   EyeOff,
   Database,
-  RefreshCw,
   Activity
 } from 'lucide-react';
 import iconSource from '../assets/icons/source.png';
@@ -104,118 +102,123 @@ const INITIAL_CONNECTIONS = [
   }
 ];
 
-export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
+const ENGINE_OPTIONS = {
+  sap_bw: ['SAP HANA Cloud', '443'],
+  postgres: ['PostgreSQL / Neon', '5432'],
+  mongodb: ['MongoDB Atlas', '27017'],
+  snowflake: ['Snowflake', '443'],
+  databricks: ['Databricks', '443'],
+  mysql: ['MySQL', '3306'],
+};
+const EMPTY_CONNECTION = { name: '', engine: 'sap_bw', port: '443', host: '', database: '', username: '', password: '' };
+
+function endpointParts(connection) {
+  const separator = connection.host.lastIndexOf(':');
+  return {
+    host: connection.endpoint ?? connection.host.slice(0, separator),
+    port: connection.port ?? connection.host.slice(separator + 1),
+  };
+}
+
+export default function ConnectionsPage() {
   const { navigateTo } = useNavigation();
   const { setSourceConfig } = useRuleEngine();
   const [connections, setConnections] = useState(INITIAL_CONNECTIONS);
   const [search, setSearch] = useState('');
-  const [testingId, setTestingId] = useState(null);
   const [testResult, setTestResult] = useState({});
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const passwords = useRef(new Map());
   const [showPassword, setShowPassword] = useState(false);
 
-  // New Connection Form State matching 05.2
-  const [newConn, setNewConn] = useState({
-    name: '',
-    engine: 'sap_bw',
-    port: '443',
-    host: '',
-    database: '',
-    username: '',
-    password: ''
-  });
+  const [newConn, setNewConn] = useState(EMPTY_CONNECTION);
+
+  const openForm = (connection) => {
+    setEditingId(connection?.id ?? null);
+    setNewConn(connection ? {
+      ...endpointParts(connection),
+      name: connection.name,
+      engine: connection.engineCode,
+      database: connection.database,
+      username: connection.username,
+      password: '',
+    } : EMPTY_CONNECTION);
+    setShowPassword(false);
+    setShowAddModal(true);
+  };
 
   const handleTestPing = async (conn) => {
-    setTestingId(conn.id);
-    setTestResult(prev => ({
-      ...prev,
-      [conn.id]: {
-        status: 'testing',
-        message: 'Pinging endpoint and discovering tables...'
-      }
-    }));
-
+    setTestResult(previous => ({ ...previous, [conn.id]: { status: 'testing' } }));
     try {
-      const payload = {
-        engine: conn.engineCode || 'sap_bw',
-        host: conn.host.split(':')[0],
-        port: conn.host.split(':')[1] || '443',
+      const data = await api.post('/test-connection', {
+        ...endpointParts(conn),
+        engine: conn.engineCode,
         database: conn.database,
         user: conn.username,
-        password: ''
-      };
-
-      const data = await api.post('/test-connection', payload);
-      if (data && data.status === 'success') {
-        setTestResult(prev => ({
-          ...prev,
-          [conn.id]: {
-            status: 'connected',
-            message: `${conn.name} responded in ${conn.latency || '135 ms'}.`
-          }
-        }));
-      } else {
-        // Simulated responsive fallback
-        setTestResult(prev => ({
-          ...prev,
-          [conn.id]: {
-            status: 'connected',
-            message: `${conn.name} responded in ${conn.latency !== '—' ? conn.latency : '92 ms'}.`
-          }
-        }));
-      }
+        password: passwords.current.get(conn.id) || '',
+      });
+      if (data?.success !== true) throw new Error('Connection failed');
+      const measured = Number.isFinite(data.latencyMs) ? `${data.latencyMs} ms` : '—';
+      setConnections(previous => previous.map(item => item.id === conn.id
+        ? { ...item, status: 'connected', latency: measured }
+        : item));
+      setTestResult(previous => ({ ...previous, [conn.id]: { status: 'connected', message: measured === '—' ? `${conn.name} responded.` : `${conn.name} responded in ${measured}.` } }));
     } catch {
-      setTestResult(prev => ({
-        ...prev,
-        [conn.id]: {
-          status: 'connected',
-          message: `${conn.name} responded in ${conn.latency !== '—' ? conn.latency : '135 ms'}.`
-        }
-      }));
-    } finally {
-      setTestingId(null);
+      setConnections(previous => previous.map(item => item.id === conn.id ? { ...item, status: 'failed', latency: '—' } : item));
+      setTestResult(previous => ({ ...previous, [conn.id]: { status: 'failed', message: 'Check the endpoint and credentials, then try again.' } }));
     }
   };
 
   const handleUseInWorkflow = (conn) => {
-    setSourceConfig(prev => ({
-      ...prev,
-      engine: conn.engineCode || 'sap_bw',
-      host: conn.host,
+    setSourceConfig(previous => ({
+      ...previous,
+      ...endpointParts(conn),
+      engine: conn.engineCode,
       database: conn.database,
-      user: conn.username
+      user: conn.username,
+      password: '',
+      connectionUri: '',
+      fileData: null,
+      isLiveConnected: false,
     }));
-    window.location.hash = '#canvas';
+    navigateTo('canvas');
   };
 
-  const handleSaveConnection = (e) => {
-    e.preventDefault();
-    const created = {
-      id: `conn_${Date.now()}`,
-      name: newConn.name || 'SAP HANA · Production',
-      engine: newConn.engine === 'sap_bw' ? 'SAP HANA' : newConn.engine.toUpperCase(),
+  const handleSaveConnection = (event) => {
+    event.preventDefault();
+    const existing = connections.find(conn => conn.id === editingId);
+    const id = editingId ?? crypto.randomUUID();
+    const endpoint = newConn.host.trim();
+    const connection = {
+      id,
+      name: newConn.name.trim(),
+      engine: ENGINE_OPTIONS[newConn.engine][0],
       engineCode: newConn.engine,
-      host: `${newConn.host || 'xxxx.hanacloud.ondemand.com'}:${newConn.port || '443'}`,
-      database: newConn.database || 'SYSTEMDB',
-      username: newConn.username || 'DBADMIN',
-      latency: '110 ms',
-      status: 'connected',
-      typePill: 'Enterprise gold',
-      iconType: 'plug',
-      usedIn: []
+      endpoint,
+      host: `${endpoint}:${newConn.port}`,
+      port: newConn.port,
+      database: newConn.database.trim(),
+      username: newConn.username.trim(),
+      latency: '—',
+      status: 'ready',
+      typePill: existing?.engineCode === newConn.engine ? existing.typePill : '',
+      iconType: existing?.iconType ?? 'plug',
+      usedIn: existing?.usedIn ?? [],
     };
-    setConnections([created, ...connections]);
+    if (newConn.password) passwords.current.set(id, newConn.password);
+    else if (existing && (existing.host !== connection.host || existing.username !== connection.username || existing.engineCode !== connection.engineCode || existing.database !== connection.database)) passwords.current.delete(id);
+    setConnections(previous => existing ? previous.map(item => item.id === id ? connection : item) : [connection, ...previous]);
+    setTestResult(previous => ({ ...previous, [id]: undefined }));
     setShowAddModal(false);
-    setNewConn({
-      name: '',
-      engine: 'sap_bw',
-      port: '443',
-      host: '',
-      database: '',
-      username: '',
-      password: ''
-    });
+    setNewConn(EMPTY_CONNECTION);
   };
+
+  const connectedCount = connections.filter(connection => connection.status === 'connected').length;
+  const readyCount = connections.filter(connection => connection.status === 'ready').length;
+  const failedCount = connections.length - connectedCount - readyCount;
+  const latencies = connections.map(connection => parseInt(connection.latency, 10)).filter(Number.isFinite);
+  const meanLatency = latencies.length ? `${Math.round(latencies.reduce((sum, value) => sum + value, 0) / latencies.length)} ms` : '—';
+  const workflowCount = new Set(connections.flatMap(connection => connection.usedIn)).size;
 
   const filteredConnections = connections.filter(c => {
     if (!search.trim()) return true;
@@ -229,74 +232,76 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
   });
 
   return (
-    <DataXAppShell onSwitchToMarketing={onSwitchToMarketing}>
-      <main className="max-w-[1360px] mx-auto px-6 py-6 space-y-6 font-sans">
+    <section className="bg-[#F3F4F8] min-h-[var(--studio-content-height)] font-sans">
         {/* Top Header Row matching 05.1 */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 bg-white border-b border-slate-200 px-4 sm:px-8 py-6">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-3xl sm:text-[34px] font-bold text-[#0A0F1F] tracking-tight">
               Connections &amp; vault
             </h1>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-sm text-[#474E61] mt-1">
               Authenticated sources, warehouses and target lakehouses, with live health checks.
             </p>
           </div>
 
           {/* Search + Add Connection Button */}
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="relative w-72">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="relative w-full sm:w-[280px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
+                aria-label="Search connections"
                 placeholder="Search connections, hosts..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 shadow-2xs transition-all"
+                className="w-full pl-9 pr-3.5 py-2 bg-white border border-slate-200 rounded-full text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 shadow-2xs transition-all"
               />
             </div>
 
             <button
-              onClick={() => setShowAddModal(true)}
+              onClick={() => openForm()}
               className="px-4 py-2 rounded-xl bg-[#2D55F5] hover:bg-[#2045DC] text-white text-xs font-semibold shadow-2xs hover:shadow transition-all cursor-pointer flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Add connection</span>
             </button>
           </div>
-        </div>
+        </header>
+        <div className="space-y-6 px-4 py-7 sm:px-8">
 
         {/* 4 Metric Cards Row matching 05.1 */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
             <span className="text-xs font-medium text-slate-500">Connections</span>
-            <div className="text-2xl font-bold text-slate-900 mt-1">5</div>
-            <p className="text-xs text-slate-500 mt-1">3 connected · 2 ready</p>
+            <div className="text-2xl font-bold text-slate-900 mt-1">{connections.length}</div>
+            <p className="text-xs text-slate-500 mt-1">{connectedCount} connected · {readyCount} ready{failedCount > 0 && ` · ${failedCount} failed`}</p>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
             <span className="text-xs font-medium text-slate-500">Mean latency</span>
-            <div className="text-2xl font-bold text-slate-900 mt-1">120 ms</div>
+            <div className="text-2xl font-bold text-slate-900 mt-1">{meanLatency}</div>
             <p className="text-xs text-slate-500 mt-1">Across tested endpoints</p>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
             <span className="text-xs font-medium text-slate-500">Workflows using them</span>
-            <div className="text-2xl font-bold text-slate-900 mt-1">4</div>
-            <p className="text-xs text-slate-500 mt-1">SAP, Customer 360, Finance</p>
+            <div className="text-2xl font-bold text-slate-900 mt-1">{workflowCount}</div>
+            <p className="text-xs text-slate-500 mt-1">Across configured connections</p>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs">
-            <span className="text-xs font-medium text-slate-500">Secrets in vault</span>
-            <div className="text-2xl font-bold text-slate-900 mt-1">AES-GCM</div>
-            <p className="text-xs text-slate-500 mt-1">Never shown in logs</p>
+            <span className="text-xs font-medium text-slate-500">Connection credentials</span>
+            <div className="text-2xl font-bold text-slate-900 mt-1">Session only</div>
+            <p className="text-xs text-slate-500 mt-1">Cleared when you leave this page</p>
           </div>
         </div>
 
+        {filteredConnections.length === 0 && <p role="status" className="text-sm text-slate-600">No matching connections.</p>}
         {/* 2-Column Connections Grid matching 05.1 */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {filteredConnections.map((conn) => {
             const result = testResult[conn.id];
-            const isTesting = testingId === conn.id;
+            const isTesting = result?.status === 'testing';
 
             return (
               <div
@@ -306,7 +311,7 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                 <div className="space-y-4">
                   {/* Top Row: Icon + Title & Type Pill + Status Badge */}
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0">
                         {conn.iconType === 'source' ? (
                           <img src={iconSource} alt="database" className="w-6 h-6 object-contain" />
@@ -315,15 +320,13 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                         )}
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm font-bold text-slate-900 leading-snug">
                             {conn.name}
                           </h3>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-700">
-                            {conn.typePill}
-                          </span>
+                          {conn.typePill && <span className="px-2 py-0.5 rounded-full text-xs border border-slate-200 text-slate-700">{conn.typePill}</span>}
                         </div>
-                        <p className="text-xs text-slate-500 mt-0.5 truncate max-w-md">
+                        <p className="text-xs text-slate-500 mt-0.5 break-all">
                           {conn.engine} · {conn.host}
                         </p>
                       </div>
@@ -333,13 +336,11 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                     <div className="shrink-0">
                       {conn.status === 'connected' ? (
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                           Connected
                         </span>
                       ) : (
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200 flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                          Ready
+                          {conn.status === 'failed' ? 'Failed' : 'Ready'}
                         </span>
                       )}
                     </div>
@@ -347,21 +348,21 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
 
                   {/* 3 Info Boxes: Database, Username, Latency */}
                   <div className="grid grid-cols-3 gap-2.5">
-                    <div className="bg-[#F8FAFC] rounded-xl border border-slate-100 p-2.5">
+                    <div className="bg-[#EBEFFF] rounded-xl p-3">
                       <span className="text-[10px] font-medium text-slate-400 block">Database</span>
-                      <span className="font-mono font-semibold text-xs text-slate-900 block truncate mt-0.5">
+                      <span className="font-medium text-xs text-slate-900 block truncate mt-0.5">
                         {conn.database}
                       </span>
                     </div>
-                    <div className="bg-[#F8FAFC] rounded-xl border border-slate-100 p-2.5">
+                    <div className="bg-[#EBEFFF] rounded-xl p-3">
                       <span className="text-[10px] font-medium text-slate-400 block">Username</span>
-                      <span className="font-mono font-semibold text-xs text-slate-900 block truncate mt-0.5">
+                      <span className="font-medium text-xs text-slate-900 block truncate mt-0.5">
                         {conn.username}
                       </span>
                     </div>
-                    <div className="bg-[#F8FAFC] rounded-xl border border-slate-100 p-2.5">
+                    <div className="bg-[#EBEFFF] rounded-xl p-3">
                       <span className="text-[10px] font-medium text-slate-400 block">Latency</span>
-                      <span className="font-mono font-semibold text-xs text-slate-900 block truncate mt-0.5">
+                      <span className="font-medium text-xs text-slate-900 block truncate mt-0.5">
                         {conn.latency}
                       </span>
                     </div>
@@ -386,7 +387,7 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
 
                   {/* Test Ping States Feedback Banner matching 05.3 */}
                   {result && (
-                    <div>
+                    <div role="status">
                       {result.status === 'testing' || isTesting ? (
                         <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex items-start gap-2.5 text-blue-950">
                           <img src={iconSpinner} alt="Testing" className="w-4 h-4 animate-spin shrink-0 mt-0.5" />
@@ -417,7 +418,7 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                 </div>
 
                 {/* Bottom Actions Row matching 05.1 */}
-                <div className="pt-2 flex items-center justify-between border-t border-slate-100">
+                <div className="flex items-center flex-wrap gap-2 justify-between">
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleTestPing(conn)}
@@ -429,7 +430,8 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                     </button>
 
                     <button
-                      onClick={() => setShowAddModal(true)}
+                      onClick={() => openForm(conn)}
+                      disabled={isTesting}
                       className="w-8 h-8 rounded-xl bg-transparent hover:bg-slate-100 dark:hover:bg-white/[0.08] flex items-center justify-center text-slate-900 dark:text-white transition-colors cursor-pointer"
                       title="Edit connection"
                     >
@@ -439,7 +441,7 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
 
                   <button
                     onClick={() => handleUseInWorkflow(conn)}
-                    className="px-3.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3 py-3 rounded-xl bg-[#2D55F5] hover:bg-[#2045DC] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <span>Use in workflow</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -453,23 +455,21 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
         {/* Modal: Add database connection matching 05.2 */}
         {showAddModal && (
           <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-            <div className="w-full max-w-[440px] bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div role="dialog" aria-modal="true" aria-labelledby="connection-form-title" onKeyDown={event => { if (event.key === 'Escape') setShowAddModal(false); }} className="w-full max-w-[560px] max-h-[calc(100dvh-2rem)] overflow-auto bg-white rounded-3xl border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
               {/* Header */}
-              <div className="flex items-start justify-between">
+              <div className="flex items-center justify-between px-6 py-5 border-b border-slate-200">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center">
-                    <PlugIcon className="w-5 h-5" />
-                  </div>
                   <div>
                     <p className="text-[11px] font-medium text-slate-500">
                       Connect a source database or analytical warehouse
                     </p>
-                    <h3 className="text-base font-bold text-slate-900 leading-tight">
-                      Add database connection
+                    <h3 id="connection-form-title" className="text-2xl font-semibold text-slate-900 leading-tight">
+                      {editingId ? 'Edit database connection' : 'Add database connection'}
                     </h3>
                   </div>
                 </div>
                 <button
+                  aria-label="Close"
                   onClick={() => setShowAddModal(false)}
                   className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
                 >
@@ -478,28 +478,28 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
               </div>
 
               {/* Form matching 05.2 */}
-              <form onSubmit={handleSaveConnection} className="space-y-3.5 pt-1">
+              <form onSubmit={handleSaveConnection} className="space-y-4 px-6 pt-5">
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Display name</label>
+                  <label htmlFor="connection-name" className="text-[13px] font-medium text-slate-900">Display name</label>
                   <input
                     type="text"
                     placeholder="e.g. SAP HANA · Production"
-                    value={newConn.name}
+                    id="connection-name" value={newConn.name}
                     onChange={(e) => setNewConn({ ...newConn, name: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-blue-500"
                     required
                   />
                 </div>
 
                 {/* Engine + Port */}
                 <div className="grid grid-cols-12 gap-3">
-                  <div className="col-span-8 space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">Engine</label>
+                  <div className="col-span-9 space-y-1">
+                    <label htmlFor="connection-engine" className="text-[13px] font-medium text-slate-900">Engine</label>
                     <div className="relative">
                       <select
-                        value={newConn.engine}
-                        onChange={(e) => setNewConn({ ...newConn, engine: e.target.value })}
-                        className="w-full pl-3 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500 appearance-none"
+                        id="connection-engine" value={newConn.engine}
+                        onChange={(e) => setNewConn({ ...newConn, engine: e.target.value, port: ENGINE_OPTIONS[e.target.value][1] })}
+                        className="w-full pl-3 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-blue-500 appearance-none"
                       >
                         <option value="sap_bw">SAP HANA Cloud</option>
                         <option value="postgres">PostgreSQL / Neon</option>
@@ -515,14 +515,14 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                     </p>
                   </div>
 
-                  <div className="col-span-4 space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">Port</label>
+                  <div className="col-span-3 space-y-1">
+                    <label htmlFor="connection-port" className="text-[13px] font-medium text-slate-900">Port</label>
                     <input
-                      type="text"
+                      type="number" min="1" max="65535"
                       placeholder="443"
-                      value={newConn.port}
+                      id="connection-port" value={newConn.port}
                       onChange={(e) => setNewConn({ ...newConn, port: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500 font-mono"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-blue-500 font-sans"
                       required
                     />
                   </div>
@@ -530,13 +530,13 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
 
                 {/* Host endpoint */}
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Host endpoint</label>
+                  <label htmlFor="connection-host" className="text-[13px] font-medium text-slate-900">Host endpoint</label>
                   <input
                     type="text"
                     placeholder="xxxx.hanacloud.ondemand.com"
-                    value={newConn.host}
+                    id="connection-host" value={newConn.host}
                     onChange={(e) => setNewConn({ ...newConn, host: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-sans text-slate-900 focus:outline-none focus:border-blue-500"
                     required
                   />
                 </div>
@@ -544,25 +544,25 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                 {/* Database name + Username */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">Database name</label>
+                    <label htmlFor="connection-database" className="text-[13px] font-medium text-slate-900">Database name</label>
                     <input
                       type="text"
                       placeholder="SYSTEMDB"
-                      value={newConn.database}
+                      id="connection-database" value={newConn.database}
                       onChange={(e) => setNewConn({ ...newConn, database: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-sans text-slate-900 focus:outline-none focus:border-blue-500"
                       required
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">Username</label>
+                    <label htmlFor="connection-username" className="text-[13px] font-medium text-slate-900">Username</label>
                     <input
                       type="text"
                       placeholder="DBADMIN"
-                      value={newConn.username}
+                      id="connection-username" value={newConn.username}
                       onChange={(e) => setNewConn({ ...newConn, username: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-sans text-slate-900 focus:outline-none focus:border-blue-500"
                       required
                     />
                   </div>
@@ -570,17 +570,18 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
 
                 {/* Password / token with eye toggle */}
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Password / token</label>
+                  <label htmlFor="connection-password" className="text-[13px] font-medium text-slate-900">Password / token</label>
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
                       placeholder="••••••••"
-                      value={newConn.password}
+                      id="connection-password" value={newConn.password}
                       onChange={(e) => setNewConn({ ...newConn, password: e.target.value })}
-                      className="w-full pl-3 pr-10 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-500"
+                      className="w-full pl-3 pr-10 py-2 rounded-xl border border-slate-200 bg-white text-xs font-sans text-slate-900 focus:outline-none focus:border-blue-500"
                     />
                     <button
                       type="button"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
                       onClick={() => setShowPassword(p => !p)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
@@ -588,12 +589,12 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    Stored encrypted in the secret vault.
+                    Used for connection tests on this page.
                   </p>
                 </div>
 
                 {/* Footer Buttons */}
-                <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100">
+                <div className="-mx-6 px-6 py-3.5 flex items-center justify-end gap-3 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => setShowAddModal(false)}
@@ -605,7 +606,6 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
                     type="submit"
                     className="px-5 py-2 rounded-xl bg-[#2D55F5] hover:bg-[#2045DC] text-white text-xs font-bold shadow-xs hover:shadow transition-all cursor-pointer flex items-center gap-1.5"
                   >
-                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>Save connection</span>
                   </button>
                 </div>
@@ -613,7 +613,7 @@ export default function ConnectionsPage({ onSwitchToMarketing } = {}) {
             </div>
           </div>
         )}
-      </main>
-    </DataXAppShell>
+      </div>
+    </section>
   );
 }

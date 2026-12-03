@@ -40,7 +40,7 @@ export default function PipelineHeader({ currentStep = 1, threadTitle = 'SAP BW 
               {threadTitle}
             </span>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E7F6EE] text-[#127A52] text-[10px] font-semibold border border-[#BFE6D2]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#127A52]" /> Live
+              Live
             </span>
           </div>
         </div>

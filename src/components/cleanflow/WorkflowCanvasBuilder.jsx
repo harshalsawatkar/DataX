@@ -1,3 +1,4 @@
+import { INITIAL_QUARANTINE_RECORDS } from '../../data/quarantineSamples';
 import { CANVAS_NODE_WIDTH, canvasEdgeGeometry, canvasBranch } from './canvasGeometry';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
@@ -71,7 +72,7 @@ import PreflightCheckPopover from './modals/PreflightCheckPopover';
 import EdgeInsertMenuPopover from './modals/EdgeInsertMenuPopover';
 import RuleImpactPreviewModal from './modals/RuleImpactPreviewModal';
 import CanvasTelemetryDrawer from './CanvasTelemetryDrawer';
-import { OPERATIONAL_CATALOG, sanitizeNode, resolveEngineKey } from './constants/nodeCatalog';
+import { OPERATIONAL_CATALOG, connectionTargetTypes, sanitizeNode, resolveEngineKey } from './constants/nodeCatalog';
 import { RunningDryRunModal, DryRunResultsModal } from '../workflows/dryrun';
 import { addNotification } from '../../services/notificationService';
 import { useNavigation, CANVAS_SCREENS } from '../../context/NavigationContext';
@@ -280,6 +281,9 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
     return match ? decodeURIComponent(match[1]) : null;
   });
 
+  const traceRecord = INITIAL_QUARANTINE_RECORDS.find(record => record.rawRecordId === traceRecordId);
+  const traceRule = traceRecord && activeRules?.find(rule => (rule.field || rule.column) === traceRecord.failedField);
+
   useEffect(() => {
     const handleHashChange = () => {
       const match = window.location.hash.match(/trace=([^&]+)/);
@@ -311,6 +315,7 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
   // Modals State
   const [canvasActionPicker, setCanvasActionPicker] = useState(null);
   const [isAddNodeModalOpen, setIsAddNodeModalOpen] = useState(false);
+  const [isAddingPreflightTarget, setIsAddingPreflightTarget] = useState(false);
   const [isTemplatesDropdownOpen, setIsTemplatesDropdownOpen] = useState(false);
   const [addNodeSearch, setAddNodeSearch] = useState('');
   const [isPropertyModalOpen, setIsPropertyModalOpen] = useState(false);
@@ -619,6 +624,18 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
       }
     }
     if (node.type === 'target') {
+      const system = `${node.system || ''} ${node.title || ''}`;
+      const connection = [
+        ['SAP S/4HANA', 's4_hana', /S\/4HANA/i],
+        ['PostgreSQL', 'postgres', /PostgreSQL/i],
+        ['Databricks Unity Catalog', 'databricks', /Databricks/i],
+        ['Snowflake Data Cloud', 'snowflake', /Snowflake/i]
+      ].find(([, , pattern]) => pattern.test(system));
+      if (connection && connection[0] !== tgtDbType) {
+        setTgtDbType(connection[0]);
+        setTgtEndpoint(targetConfig?.engine === connection[1] ? targetConfig.connectionUri || '' : '');
+        setTgtTestMeta(null);
+      }
       setWriteMode(node.writeMode ?? targetConfig?.writeMode ?? 'append');
       setTargetVerificationGate(node.targetVerificationGate ?? true);
       if (node.table) setTgtTable(node.table);
@@ -660,6 +677,7 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
     clearCanvasAction(null);
     setIsAddNodeMenuOpen(false);
     setIsAddNodeModalOpen(canvasAction === 'add-node');
+    setIsAddingPreflightTarget(false);
     setAddNodeSearch('');
     setIsPropertyModalOpen(false);
     setIsPreflightOpen(canvasAction === 'preflight');
@@ -1713,9 +1731,13 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
       variant: item.variant || 'blue'
     };
     setNodes(prev => [...prev, newNode]);
-    setSelectedNodeId(newId);
+    if (isAddingPreflightTarget) {
+      openNodeSettings(newNode);
+      setIsAddingPreflightTarget(false);
+    } else {
+      setSelectedNodeId(newId);
+    }
     setIsAddNodeModalOpen(false);
-    // Popup appears ONLY when settings icon is clicked!
   };
   const handleDeleteNode = (nodeId) => {
     setNodes(prev => prev.filter(n => n.id !== nodeId));
@@ -2338,9 +2360,6 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                     ? 'bg-emerald-50 text-[#127A52] border border-emerald-200'
                     : nodes.length > 0 ? 'bg-emerald-50 text-[#127A52] border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
               }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${
-                  isExecutingDryRun ? 'bg-[#2D55F5] animate-ping' : executionSummary ? 'bg-[#127A52]' : 'bg-slate-400'
-                }`} />
                 {isExecutingDryRun ? 'Running' : executionSummary ? 'Dry run passed' : nodes.length === 0 ? 'Draft' : 'Ready'}
               </span>
             </div>
@@ -2841,21 +2860,17 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
             // Status Badge text and styling
             let statusText = node.status || 'Ready';
             let statusBadgeClass = 'bg-[#EBF0FF] text-[#2D55F5] border-[#2D55F5]/20 dark:bg-blue-950/40 dark:text-blue-400 dark:border-blue-800/50';
-            let dotClass = 'bg-[#2D55F5]';
 
             if (isStageActive) {
               statusText = 'Running';
               statusBadgeClass = 'bg-[#EBF0FF] text-[#2D55F5] border-[#2D55F5]/30 animate-pulse';
-              dotClass = 'bg-[#2D55F5] animate-ping';
             } else if (nodeResult) {
               if (nodeResult.status === 'PAUSED_HITL') {
                 statusText = 'Paused';
                 statusBadgeClass = 'bg-[#FEF6EE] text-[#B54708] border-[#FDB022]/40 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800/50';
-                dotClass = 'bg-[#F79009]';
               } else {
                 statusText = 'Done';
                 statusBadgeClass = 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/50';
-                dotClass = 'bg-[#12B76A]';
               }
             } else {
               if (node.type === 'source') {
@@ -2863,27 +2878,21 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                 statusBadgeClass = node.isLive
                   ? 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40'
                   : 'bg-[#FEF6EE] text-[#B54708] border-[#FDB022]/40 dark:bg-amber-950/40 dark:text-amber-400';
-                dotClass = node.isLive ? 'bg-[#12B76A]' : 'bg-[#F79009]';
               } else if (node.type === 'rules') {
                 statusText = 'Auto-fix';
                 statusBadgeClass = 'bg-[#EFF8FF] text-[#175CD3] border-[#B2DDFF]/50';
-                dotClass = 'bg-[#2D55F5]';
               } else if (node.type === 'conditional' || node.type === 'router') {
                 statusText = 'Active';
                 statusBadgeClass = 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40';
-                dotClass = 'bg-[#12B76A]';
               } else if (node.type === 'hitl') {
                 statusText = 'Armed';
                 statusBadgeClass = 'bg-[#FFF4E3] text-[#A65300] border-[#F9D7A8]';
-                dotClass = 'bg-[#F79009]';
               } else if (node.type === 'target') {
                 statusText = 'Ready';
                 statusBadgeClass = 'bg-[#ECFDF3] text-[#027A48] border-[#6CE9A6]/40';
-                dotClass = 'bg-[#12B76A]';
               } else if (node.type === 'quarantine') {
                 statusText = 'Locked';
                 statusBadgeClass = 'bg-[#F8FAFC] text-[#344054] border-[#D0D5DD] dark:bg-slate-800 dark:text-slate-300';
-                dotClass = 'bg-[#667085]';
               }
             }
 
@@ -3037,27 +3046,22 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                   <div className="flex items-center gap-1.5 shrink-0">
                     {node.isBlocked || (preflightHasBlocking && (node.type === 'target' || (node.title || '').includes('PostgreSQL'))) ? (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border bg-rose-50 text-rose-700 border-rose-200/80 flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
                         Blocked by pre-flight
                       </span>
                     ) : node.needsSetup ? (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border bg-amber-50 text-amber-800 border-amber-200/80 flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                         Needs setup
                       </span>
                     ) : node.isSuggested ? (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border bg-blue-50 text-blue-700 border-blue-200/80 flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#2D55F5]" />
                         {node.status === 'accepted' ? 'Accepted' : node.isRejected ? 'Rejected' : 'Review'}
                       </span>
                     ) : node.isRejected ? (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border bg-slate-100 text-slate-500 border-slate-200 flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                         Rejected
                       </span>
                     ) : (
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border flex items-center gap-1.5 ${statusBadgeClass}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />
                         <span>{statusText}</span>
                       </span>
                     )}
@@ -3098,12 +3102,12 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                   <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap z-30 pointer-events-none">
                     {node.type === 'source' && (
                       <span className="bg-[#0A0F1F] text-white text-[11px] font-mono px-3 py-1 rounded-full shadow-md">
-                        QUANTITY = -20
+                        {traceRecord ? `${traceRecord.failedField} = ${traceRecord.observedValue}` : 'Source record'}
                       </span>
                     )}
                     {node.type === 'rules' && (
                       <span className="bg-rose-600 text-white text-[11px] font-semibold px-3 py-1 rounded-full shadow-md">
-                        Positive quantity · failed
+                        {traceRecord?.ruleName.split(' (')[0] || 'Rule'} · failed
                       </span>
                     )}
                     {node.type === 'conditional' && (
@@ -3118,7 +3122,7 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                     )}
                     {node.type === 'quarantine' && (
                       <span className="bg-[#0A0F1F] text-white text-[11px] font-mono px-3 py-1 rounded-full shadow-md">
-                        Stored 10:35:51
+                        Stored {traceRecord?.time || 'in quarantine'}
                       </span>
                     )}
                   </div>
@@ -3131,25 +3135,24 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
       
       {/* Trace Dock (Matching Main-5.png) or Floating Bottom Toolbar Dock (Matching Figma 02.1) */}
       {traceRecordId ? (
-        <div className="absolute bottom-4 inset-x-4 sm:inset-x-6 z-40 bg-white/98 dark:bg-[#18181C]/98 backdrop-blur-md rounded-2xl border border-[#CDD2DE] dark:border-white/[0.12] shadow-2xl p-4 sm:p-5 flex flex-col gap-3 font-sans animate-in slide-in-from-bottom duration-200">
+        <div className="absolute bottom-0 inset-x-0 z-40 bg-white/98 dark:bg-[#18181C]/98 backdrop-blur-md border-t border-[#CDD2DE] dark:border-white/[0.12] p-3 sm:p-5 flex flex-col gap-3 font-sans animate-in slide-in-from-bottom duration-200">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <h3 className="text-sm font-bold text-[#0A0F1F] dark:text-white">
                 Path of #{traceRecordId}
               </h3>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-600 border border-rose-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                Critical
+                {traceRecord?.severity || 'Quarantined'}
               </span>
               <span className="text-xs text-[#5F6678] dark:text-slate-400">
                 5 of 7 nodes · failed at step 2
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => navigateTo('quarantine')}
+                onClick={() => navigateTo(`quarantine?record=${encodeURIComponent(traceRecordId)}`)}
                 className="px-3.5 py-1.5 rounded-full border border-[#CDD2DE] dark:border-white/[0.12] bg-white dark:bg-[#18181C] hover:bg-[#F8FAFC] text-xs font-semibold text-[#0A0F1F] dark:text-white flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-[#5F6678]" />
@@ -3158,16 +3161,14 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
               <button
                 type="button"
                 onClick={() => {
-                  setActiveRuleForImpact({
-                    id: 'rule_gl_format',
-                    name: 'GL Account Format',
-                    field: 'gl_account',
-                    severity: 'High',
-                    action: 'Quarantine',
-                    expression: "length(gl_account) == 8 AND gl_account != null",
-                  });
+                  const ruleNode = nodes.find(node => node.type === 'rules' && node.rules?.some(rule => rule.id === traceRule?.id))
+                    || nodes.find(node => node.type === 'rules');
+                  if (ruleNode) openNodeSettings(ruleNode);
+                  setActiveRuleForImpact(traceRule);
                   setIsRuleImpactModalOpen(true);
                 }}
+                disabled={!traceRule}
+                title={traceRule ? undefined : 'Matching rule is unavailable in this workflow'}
                 className="px-3.5 py-1.5 rounded-full border border-[#CDD2DE] dark:border-white/[0.12] bg-white dark:bg-[#18181C] hover:bg-[#F8FAFC] text-xs font-semibold text-[#0A0F1F] dark:text-white flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
               >
                 <PenTool className="w-3.5 h-3.5 text-[#5F6678]" />
@@ -3179,15 +3180,15 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                 className="px-4 py-1.5 rounded-full bg-[#2D55F5] hover:bg-blue-600 text-xs font-semibold text-white flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
               >
                 <FlaskConical className="w-3.5 h-3.5" />
-                <span>Replay row in sandbox</span>
+                <span>Test workflow in sandbox</span>
               </button>
             </div>
           </div>
 
           {/* 5 Step Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 pt-1">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
             {/* 1. Source */}
-            <div className="bg-[#F8FAFC] dark:bg-white/[0.03] border border-[#E2E8F0] dark:border-white/[0.08] rounded-xl p-3 flex flex-col justify-between text-xs">
+            <div className="bg-[#E5F5ED] dark:bg-white/[0.03] border border-transparent dark:border-white/[0.08] rounded-xl p-3 flex flex-col justify-between text-xs">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-bold text-[#0A0F1F] dark:text-white flex items-center gap-1.5">
@@ -3199,7 +3200,7 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                 <div className="text-[#344054] dark:text-slate-300 font-medium text-[11px]">Read from 0PUR_C01</div>
               </div>
               <div className="text-[10px] text-[#5F6678] dark:text-slate-400 font-mono mt-2">
-                QUANTITY -20 · UNIT_PRICE 12.40
+                {traceRecord ? `${traceRecord.failedField} ${traceRecord.observedValue}` : 'Record details unavailable'}
               </div>
             </div>
 
@@ -3213,15 +3214,15 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                   </span>
                   <X className="w-3.5 h-3.5 text-rose-600" />
                 </div>
-                <div className="text-rose-800 dark:text-rose-300 font-medium text-[11px]">Positive quantity failed</div>
+                <div className="text-rose-800 dark:text-rose-300 font-medium text-[11px]">{traceRecord?.ruleName.split(' (')[0] || 'Rule'} failed</div>
               </div>
               <div className="text-[10px] text-rose-700 dark:text-rose-400 font-mono mt-2">
-                QUANTITY &gt; 0 · got -20 · no safe auto-fix
+                {traceRule?.condition || traceRecord?.astDetail || 'Rule details unavailable'}
               </div>
             </div>
 
             {/* 3. Router */}
-            <div className="bg-[#F8FAFC] dark:bg-white/[0.03] border border-[#E2E8F0] dark:border-white/[0.08] rounded-xl p-3 flex flex-col justify-between text-xs">
+            <div className="bg-[#E5F5ED] dark:bg-white/[0.03] border border-transparent dark:border-white/[0.08] rounded-xl p-3 flex flex-col justify-between text-xs">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-bold text-[#0A0F1F] dark:text-white flex items-center gap-1.5">
@@ -3238,7 +3239,7 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
             </div>
 
             {/* 4. Split */}
-            <div className="bg-[#F8FAFC] dark:bg-white/[0.03] border border-[#E2E8F0] dark:border-white/[0.08] rounded-xl p-3 flex flex-col justify-between text-xs">
+            <div className="bg-[#E5F5ED] dark:bg-white/[0.03] border border-transparent dark:border-white/[0.08] rounded-xl p-3 flex flex-col justify-between text-xs">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-bold text-[#0A0F1F] dark:text-white flex items-center gap-1.5">
@@ -3255,7 +3256,7 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
             </div>
 
             {/* 5. DLQ */}
-            <div className="bg-[#F8FAFC] dark:bg-white/[0.03] border border-[#E2E8F0] dark:border-white/[0.08] rounded-xl p-3 flex flex-col justify-between text-xs">
+            <div className="bg-[#E5F5ED] dark:bg-white/[0.03] border border-transparent dark:border-white/[0.08] rounded-xl p-3 flex flex-col justify-between text-xs">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-bold text-[#0A0F1F] dark:text-white flex items-center gap-1.5">
@@ -3420,7 +3421,6 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
         <div className="pointer-events-auto bg-white/95 dark:bg-[#18181C]/95 backdrop-blur-md rounded-2xl border border-[#CDD2DE] dark:border-white/[0.12] shadow-lg p-2.5 flex flex-col gap-1.5 text-xs">
           <div className="flex items-center justify-between gap-4">
             <span className="font-semibold text-[11px] text-[#0F172A] dark:text-white flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#127A52] animate-pulse" />
               Canvas radar · {nodes.length} nodes
             </span>
             <span className="text-[10px] text-[#5F6678] dark:text-slate-400 font-mono">
@@ -3496,7 +3496,6 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-semibold text-slate-900 dark:text-white">1. Ingest raw stream</span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   Done
                 </span>
               </div>
@@ -3509,7 +3508,6 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-semibold text-slate-900 dark:text-white">2. Intelligence engine</span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#2D55F5] animate-ping" />
                   Running
                 </span>
               </div>
@@ -3522,7 +3520,6 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">3. Stream router</span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                   Queued
                 </span>
               </div>
@@ -3535,7 +3532,6 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">4. Target commit</span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                   Queued
                 </span>
               </div>
@@ -3651,7 +3647,11 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
       )}
       <AddNodeCatalogModal
         isOpen={isAddNodeModalOpen}
-        onClose={() => setIsAddNodeModalOpen(false)}
+        onClose={() => {
+          setIsAddNodeModalOpen(false);
+          setIsAddingPreflightTarget(false);
+        }}
+        targetsOnly={isAddingPreflightTarget}
         addNodeSearch={addNodeSearch}
         setAddNodeSearch={setAddNodeSearch}
         handleAddNodeFromCatalog={handleAddNodeFromCatalog}
@@ -3970,7 +3970,6 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
                             }`}
                         >
                           <span className="flex items-center gap-2">
-                            <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-blue-600' : 'bg-slate-400'}`} />
                             <span className="font-semibold text-slate-900">{titleText}</span>
                             {systemText && <span className="text-[11px] text-slate-500 font-normal">{systemText}</span>}
                           </span>
@@ -4023,11 +4022,18 @@ export default function WorkflowCanvasBuilder({ onMoveToNext }) {
         isOpen={isPreflightOpen}
         onClose={() => setIsPreflightOpen(false)}
         workflowId={activeThread?.id || 'current'}
-        onFixIssue={(nodeId, check) => {
+        hasTarget={nodes.some(node => connectionTargetTypes.has(node.type) && !node.isSuggested)}
+        onFixIssue={(nodeId) => {
           setIsPreflightOpen(false);
-          const targetNode = nodes.find(n => n.id === nodeId) || nodes.find(n => n.type === 'target');
+          const targets = nodes.filter(node => connectionTargetTypes.has(node.type) && !node.isSuggested);
+          const targetNode = targets.find(node => node.id === nodeId) || targets[0];
           if (targetNode) {
             openNodeSettings(targetNode);
+          } else {
+            setIsPropertyModalOpen(false);
+            setAddNodeSearch('');
+            setIsAddingPreflightTarget(true);
+            setIsAddNodeModalOpen(true);
           }
         }}
         onRunSandbox={() => {

@@ -286,7 +286,6 @@ export default function GlobalSearchModal({ isOpen, onClose }) {
                             <div className="flex items-center shrink-0 ml-3">
                               {item.badge === 'Active' ? (
                                 <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#ECFDF5] border border-[#34D399]/40 text-[#22845E] text-xs font-medium">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
                                   <span>Active</span>
                                 </span>
                               ) : (
