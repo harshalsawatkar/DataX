@@ -1,5 +1,19 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { ArrowLeft, Briefcase, GitBranch, Sparkles, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  Briefcase,
+  GitBranch,
+  Sparkles,
+  ShieldCheck,
+  Plus,
+  Bookmark,
+  History,
+  X,
+  Trash2,
+  RotateCcw,
+  Loader2,
+  FlaskConical,
+} from 'lucide-react';
 import { useNavigation } from '../context/NavigationContext';
 import { useToast } from '../context/ToastContext';
 import { udiApi } from '../services/apiClient';
@@ -34,6 +48,9 @@ export default function UdiGovernancePage() {
   const [workspace, setWorkspace] = useState(null);
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState('');
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [saveAuditName, setSaveAuditName] = useState('');
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -385,6 +402,97 @@ export default function UdiGovernancePage() {
     }
   };
 
+  const handleSaveAuditHistory = async (customName = '') => {
+    setBusyAction('save_history');
+    try {
+      const res = await udiApi.saveHistory({
+        name: customName.trim() || undefined,
+        actor: 'Regulatory Data Steward',
+        role: activeRole,
+      });
+      setWorkspace(res.workspace);
+      setIsSaveModalOpen(false);
+      setSaveAuditName('');
+      toast.success(`Saved "${res.snapshot?.name || 'UDI Audit'}" to Audit History.`, 'Audit Saved');
+      return true;
+    } catch (err) {
+      toast.error(err.message || 'Could not save audit to history.', 'Save Error');
+      return false;
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleNewAudit = async () => {
+    const hasActiveData =
+      (workspace?.sources?.length || 0) > 0 ||
+      (workspace?.ifu_documents?.length || 0) > 0 ||
+      Boolean(workspace?.last_recover_run) ||
+      Boolean(workspace?.last_prevent_run);
+
+    setBusyAction('new_audit');
+    try {
+      if (hasActiveData) {
+        await udiApi.saveHistory({
+          actor: 'Regulatory Data Steward',
+          role: activeRole,
+        });
+      }
+      const res = await udiApi.resetWorkspace({
+        actor: 'Regulatory Data Steward',
+        role: activeRole,
+      });
+      setWorkspace(res.workspace);
+      toast.success(
+        hasActiveData
+          ? 'Previous audit archived to History. Fresh empty pipeline is ready for new files.'
+          : 'Fresh empty UDI pipeline is ready for new files.',
+        'New UDI Audit Ready'
+      );
+    } catch (err) {
+      toast.error(err.message || 'Failed to start new audit.', 'New Audit Error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleRestoreHistory = async (snapshotId, name) => {
+    setBusyAction('restore_history');
+    try {
+      const res = await udiApi.restoreHistory(snapshotId, {
+        actor: 'Regulatory Data Steward',
+        role: activeRole,
+      });
+      setWorkspace(res.workspace);
+      setIsHistoryOpen(false);
+      toast.success(`Restored "${name}" into the active workspace.`, 'Audit Restored');
+    } catch (err) {
+      toast.error(err.message || 'Failed to restore audit snapshot.', 'Restore Error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleDeleteHistory = async (snapshotId) => {
+    setBusyAction('delete_history');
+    try {
+      const res = await udiApi.deleteHistory(snapshotId);
+      setWorkspace(res.workspace);
+      toast.info('Removed snapshot from Audit History.', 'History Deleted');
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete history snapshot.', 'Delete Error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const auditHistory = workspace?.audit_history || [];
+  const hasActivePipelineData =
+    (workspace?.sources?.length || 0) > 0 ||
+    (workspace?.ifu_documents?.length || 0) > 0 ||
+    Boolean(workspace?.last_recover_run) ||
+    Boolean(workspace?.last_prevent_run);
+
   return (
     <>
       {viewMode === 'gallery' ? (
@@ -434,8 +542,47 @@ export default function UdiGovernancePage() {
               </button>
             </div>
 
-            {/* Compact Right Controls */}
-            <div className="flex items-center gap-2 text-xs">
+            {/* Compact Right Controls: + New Audit, Save, History, Smart AI, Role */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                disabled={busyAction === 'new_audit'}
+                onClick={handleNewAudit}
+                className="px-3 py-1.5 rounded-full bg-[#0A0F1F] dark:bg-white hover:opacity-90 text-white dark:text-[#0A0F1F] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                title="Archive current results to History and empty the pipeline for a new audit"
+              >
+                {busyAction === 'new_audit' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>New Audit</span>
+              </button>
+
+              {hasActivePipelineData && (
+                <button
+                  type="button"
+                  disabled={busyAction === 'save_history'}
+                  onClick={() => setIsSaveModalOpen(true)}
+                  className="px-3 py-1.5 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#18181C] hover:bg-slate-50 text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  title="Save current pipeline & results to History"
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-[#2D55F5]" />
+                  <span>Save</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setIsHistoryOpen(true)}
+                className="px-3 py-1.5 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#18181C] hover:bg-slate-50 text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                title="Open saved UDI Audit History"
+              >
+                <History className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                <span>History</span>
+                {auditHistory.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-50 text-[#2D55F5]">
+                    {auditHistory.length}
+                  </span>
+                )}
+              </button>
+
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-purple-200 bg-purple-50/70 dark:bg-purple-950/30 text-purple-900 dark:text-purple-200">
                 <Sparkles className="w-3.5 h-3.5 text-[#6D28D9]" />
                 <select
@@ -449,7 +596,7 @@ export default function UdiGovernancePage() {
                   <option value="deep_llm">Deep AI (LLM)</option>
                 </select>
               </div>
-              <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#18181C]">
+              <div className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#18181C]">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#2D55F5]" />
                 <select
                   value={activeRole}
@@ -542,6 +689,151 @@ export default function UdiGovernancePage() {
             onDraftJustification={handleDraftJustification}
             busyAction={busyAction}
           />
+        </div>
+      )}
+
+      {/* Save Audit to History Modal */}
+      {isSaveModalOpen && (
+        <div
+          className="fixed inset-0 z-[85] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 font-sans"
+          onClick={() => setIsSaveModalOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSaveAuditHistory(saveAuditName);
+            }}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#18181C] border border-slate-200 dark:border-white/10 p-5 space-y-4 shadow-2xl text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#0A0F1F] dark:text-white flex items-center gap-1.5">
+                <Bookmark className="w-4 h-4 text-[#2D55F5]" />
+                Save Current Audit to History
+              </h3>
+              <button type="button" onClick={() => setIsSaveModalOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Audit Name (optional)</span>
+              <input
+                type="text"
+                autoFocus
+                value={saveAuditName}
+                onChange={(e) => setSaveAuditName(e.target.value)}
+                placeholder="e.g. Q4 2026 NeuroShield FDA GUDID Reconciliation"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-slate-900"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setIsSaveModalOpen(false)} className="px-4 py-2 rounded-full border font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyAction === 'save_history'}
+                className="px-4 py-2 rounded-full bg-[#2D55F5] text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {busyAction === 'save_history' ? 'Saving…' : 'Save Snapshot'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Saved Audit History Slide-Over Drawer */}
+      {isHistoryOpen && (
+        <div
+          className="fixed inset-0 z-[85] bg-slate-900/35 backdrop-blur-xs flex justify-end font-sans"
+          onClick={() => setIsHistoryOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-[#18181C] h-full shadow-2xl border-l border-slate-200 dark:border-white/10 flex flex-col text-xs"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-[#0A0F1F] dark:text-white flex items-center gap-1.5">
+                  <History className="w-4 h-4 text-[#2D55F5]" />
+                  Saved UDI Audit History ({auditHistory.length})
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Restore any previous pipeline, uploaded files, and sign-offs in one click.
+                </p>
+              </div>
+              <button type="button" onClick={() => setIsHistoryOpen(false)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {auditHistory.length === 0 ? (
+                <div className="py-12 text-center text-slate-500 space-y-2">
+                  <History className="w-7 h-7 mx-auto text-slate-300" />
+                  <div className="font-semibold text-slate-700 dark:text-slate-300">No saved audits yet</div>
+                  <p className="text-[11px] max-w-xs mx-auto">
+                    Click <strong>Save</strong> to bookmark the current audit, or click <strong>+ New Audit</strong> to automatically archive it before starting fresh.
+                  </p>
+                </div>
+              ) : (
+                auditHistory.map((item) => (
+                  <div
+                    key={item.snapshot_id}
+                    className="p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 bg-[#F8FAFC] dark:bg-white/[0.02] space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#0A0F1F] dark:text-white truncate">{item.name}</div>
+                        <div className="text-[10px] font-mono text-slate-500 mt-0.5">{item.saved_at}</div>
+                      </div>
+                      {item.is_sample_kit && (
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 inline-flex items-center gap-1 shrink-0">
+                          <FlaskConical className="w-2.5 h-2.5" />
+                          Sample
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                      <span>{item.file_count} files</span>
+                      <span>·</span>
+                      <span>${Number(item.open_exposure_usd || 0).toLocaleString()} open</span>
+                      <span>·</span>
+                      <span>{item.signed_discrepancies}/{item.total_discrepancies} signed</span>
+                      {item.prevent_verdict && (
+                        <>
+                          <span>·</span>
+                          <span className="font-semibold">{item.prevent_verdict}</span>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-white/10">
+                      <button
+                        type="button"
+                        disabled={busyAction === 'delete_history'}
+                        onClick={() => handleDeleteHistory(item.snapshot_id)}
+                        className="text-slate-400 hover:text-rose-600 inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction === 'restore_history'}
+                        onClick={() => handleRestoreHistory(item.snapshot_id, item.name)}
+                        className="px-3.5 py-1.5 rounded-full bg-[#2D55F5] hover:bg-[#1E44D6] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Open / Restore
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </>

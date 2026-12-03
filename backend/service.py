@@ -83,6 +83,7 @@ from models import (
     UdiDraftJustificationRequest,
     UdiFullAuditRequest,
     UdiSampleKitRequest,
+    UdiSaveHistoryRequest,
 )
 from vault import (
     load_threads,
@@ -3454,6 +3455,62 @@ def api_udi_load_sample_kit(request: Request, req: Optional[UdiSampleKitRequest]
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/udi/history/save")
+@app.post("/api/udi/history/save")
+def api_udi_save_history(request: Request, req: Optional[UdiSaveHistoryRequest] = None):
+    tid = _resolve_fmd_tenant(request, req.tenantId if req else None)
+    role = _resolve_fmd_role(request, req.role if req else None)
+    try:
+        return udi_governance_engine.save_udi_audit_snapshot(
+            tid=tid,
+            name=req.name if req else None,
+            notes=req.notes if req else "",
+            actor=req.actor if req else "Regulatory Data Steward",
+            role=role,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/udi/history/{snapshot_id}/restore")
+@app.post("/api/udi/history/{snapshot_id}/restore")
+def api_udi_restore_history(request: Request, snapshot_id: str, req: Optional[FmdRoleActionRequest] = None):
+    tid = _resolve_fmd_tenant(request, req.tenantId if req else None)
+    role = _resolve_fmd_role(request, req.role if req else None)
+    actor = req.actor if req else "Regulatory Data Steward"
+    try:
+        return udi_governance_engine.restore_udi_audit_snapshot(
+            tid=tid,
+            snapshot_id=snapshot_id,
+            actor=actor,
+            role=role,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.delete("/udi/history/{snapshot_id}")
+@app.delete("/api/udi/history/{snapshot_id}")
+def api_udi_delete_history(request: Request, snapshot_id: str, tenant_id: Optional[str] = None, role: Optional[str] = None, actor: str = "Regulatory Data Steward"):
+    tid = _resolve_fmd_tenant(request, tenant_id)
+    resolved_role = _resolve_fmd_role(request, role)
+    try:
+        return udi_governance_engine.delete_udi_audit_snapshot(
+            tid=tid,
+            snapshot_id=snapshot_id,
+            actor=actor,
+            role=resolved_role,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.post("/udi/remediation/decide")
