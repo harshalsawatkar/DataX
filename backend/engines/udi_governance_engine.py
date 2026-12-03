@@ -57,6 +57,7 @@ try:
     from chunker import StructureAwareChunker
     from hybrid_store import HybridVectorStore
     from embedder import get_embedder, cosine_similarity
+    from llm_gateway import llm_gateway, llm_request_context, LLMUnavailableError, TokenBudgetViolationError
 except ImportError:
     from backend.core.paths import data_path
     from backend.governance.document_processor import process_universal_upload, _neutralize_cell, sanitize_upload_filename
@@ -68,6 +69,13 @@ except ImportError:
     from backend.ai_substrate.chunker import StructureAwareChunker
     from backend.ai_substrate.hybrid_store import HybridVectorStore
     from backend.ai_substrate.embedder import get_embedder, cosine_similarity
+    try:
+        from backend.core.llm_gateway import llm_gateway, llm_request_context, LLMUnavailableError, TokenBudgetViolationError
+    except ImportError:
+        llm_gateway = None
+        llm_request_context = None
+        LLMUnavailableError = RuntimeError
+        TokenBudgetViolationError = RuntimeError
 
 STORE_PATH = data_path(".udi_store.json")
 CATALOG_PATH = os.path.join(_ENGINES_DIR, "udi_rules_catalog.json")
@@ -76,6 +84,222 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 VALID_SOURCE_TYPES = {"ha_gudid", "sap_erp", "veeva_rim", "plm", "ifu_pdf", "true_north"}
 VALID_DECISIONS = {"APPROVE_GTIN_REISSUE", "SYNC_TO_RIM", "WAIVE_WITH_RATIONALE"}
 READ_ONLY_ROLES = {"AUDITOR", "READ-ONLY AUDITOR", "VIEWER", "READ_ONLY", "GUEST"}
+VALID_AI_MODES = {"deterministic", "smart_auto", "deep_llm"}
+
+
+# -----------------------------------------------------------------------------
+# Governed Smart AI Router & LLM Gateway Adapter
+# -----------------------------------------------------------------------------
+def _normalize_ai_mode(ai_mode: Optional[str]) -> str:
+    m = str(ai_mode or "smart_auto").strip().lower()
+    if m in VALID_AI_MODES:
+        return m
+    if m in {"auto", "smart", "hybrid"}:
+        return "smart_auto"
+    if m in {"llm", "deep", "ai", "force_llm"}:
+        return "deep_llm"
+    if m in {"off", "none", "rule_only", "rules"}:
+        return "deterministic"
+    return "smart_auto"
+
+
+def _normalize_threshold(threshold: Optional[float]) -> float:
+    try:
+        val = float(threshold if threshold is not None else 0.85)
+    except (TypeError, ValueError):
+        val = 0.85
+    return round(max(0.50, min(0.99, val)), 2)
+
+
+def _resolve_effective_node_ai(
+    global_mode: str,
+    global_threshold: float,
+    node_ai_configs: Optional[Dict[str, Dict[str, Any]]],
+    target_node_types: Tuple[str, ...],
+) -> Tuple[str, float, List[str]]:
+    """Resolve effective AI mode & confidence threshold from global setting + per-node overrides."""
+    eff_mode = _normalize_ai_mode(global_mode)
+    eff_threshold = _normalize_threshold(global_threshold)
+    overrides: List[str] = []
+
+    if not isinstance(node_ai_configs, dict) or not node_ai_configs:
+        return eff_mode, eff_threshold, overrides
+
+    matched_cfgs: List[Tuple[str, Dict[str, Any]]] = []
+    for nid, cfg in node_ai_configs.items():
+        if not isinstance(cfg, dict):
+            continue
+        ntype = str(cfg.get("nodeType") or cfg.get("type") or "").strip().lower()
+        if not ntype or ntype in target_node_types:
+            matched_cfgs.append((str(nid), cfg))
+
+    if not matched_cfgs:
+        return eff_mode, eff_threshold, overrides
+
+    # Apply per-node config: explicit disable -> deterministic; explicit deep_llm -> deep_llm; threshold -> strictest
+    mode_priority = {"deterministic": 0, "smart_auto": 1, "deep_llm": 2}
+    explicit_modes: List[str] = []
+    any_disabled = False
+    any_enabled_override = False
+    thresholds: List[float] = []
+
+    for nid, cfg in matched_cfgs:
+        if cfg.get("aiEnabled") is False:
+            any_disabled = True
+            overrides.append(f"{nid}:disabled")
+            continue
+        n_mode = cfg.get("aiMode")
+        if n_mode:
+            norm_m = _normalize_ai_mode(n_mode)
+            explicit_modes.append(norm_m)
+            any_enabled_override = True
+            overrides.append(f"{nid}:{norm_m}")
+        if cfg.get("aiConfidenceThreshold") is not None:
+            thresholds.append(_normalize_threshold(cfg.get("aiConfidenceThreshold")))
+
+    if any_disabled and not any_enabled_override:
+        eff_mode = "deterministic"
+    elif explicit_modes:
+        # Respect highest explicit escalation among active stage nodes unless global is forced deterministic
+        if eff_mode == "deterministic" and "deep_llm" not in explicit_modes:
+            eff_mode = "deterministic"
+        else:
+            eff_mode = max(explicit_modes, key=lambda m: mode_priority.get(m, 1))
+
+    if thresholds:
+        eff_threshold = max(thresholds)
+
+    return eff_mode, eff_threshold, overrides
+
+
+def _resolve_smart_ai_routing(
+    ai_mode: str,
+    deterministic_confidence: float,
+    threshold: float,
+    ambiguity_reasons: List[str],
+) -> Dict[str, Any]:
+    mode = _normalize_ai_mode(ai_mode)
+    thr = _normalize_threshold(threshold)
+    conf = round(max(0.0, min(1.0, float(deterministic_confidence))), 3)
+
+    if mode == "deterministic":
+        return {
+            "mode_requested": mode,
+            "confidence_threshold": thr,
+            "deterministic_confidence": conf,
+            "ambiguity_reasons": ambiguity_reasons,
+            "should_invoke_llm": False,
+            "route_decision": "FORCED_DETERMINISTIC",
+        }
+    if mode == "deep_llm":
+        return {
+            "mode_requested": mode,
+            "confidence_threshold": thr,
+            "deterministic_confidence": conf,
+            "ambiguity_reasons": ambiguity_reasons,
+            "should_invoke_llm": True,
+            "route_decision": "FORCED_DEEP_LLM",
+        }
+
+    # smart_auto: invoke LLM only if deterministic confidence drops below threshold OR ambiguity triggers exist
+    should_escalate = (conf < thr) or (len(ambiguity_reasons) > 0)
+    return {
+        "mode_requested": mode,
+        "confidence_threshold": thr,
+        "deterministic_confidence": conf,
+        "ambiguity_reasons": ambiguity_reasons,
+        "should_invoke_llm": should_escalate,
+        "route_decision": "SMART_ESCALATED_TO_LLM" if should_escalate else "DETERMINISTIC_SUFFICIENT",
+    }
+
+
+def _strip_json_fences(raw_text: str) -> str:
+    txt = str(raw_text or "").strip()
+    if txt.startswith("```"):
+        txt = re.sub(r"^```(?:json)?\s*", "", txt, flags=re.IGNORECASE)
+        txt = re.sub(r"\s*```$", "", txt)
+    return txt.strip()
+
+
+def _call_udi_llm_json(
+    tid: str,
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: int = 700,
+    temperature: float = 0.1,
+) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    """Governed LLM JSON invocation via DataX llm_gateway with graceful fallback metadata."""
+    if llm_gateway is None:
+        return None, {
+            "ok": False,
+            "llm_calls": 0,
+            "model": None,
+            "tokens": 0,
+            "cached": False,
+            "latency_ms": 0,
+            "fallback_reason": "llm_gateway module unavailable",
+        }
+
+    req_id = f"udi_{uuid.uuid4().hex[:10]}"
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    try:
+        if llm_request_context is not None:
+            with llm_request_context(req_id):
+                resp = llm_gateway.chat_completion(
+                    messages=messages,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    tenant_id=_sanitize_tenant_id(tid),
+                    request_id=req_id,
+                    timeout=15.0,
+                )
+        else:
+            resp = llm_gateway.chat_completion(
+                messages=messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                tenant_id=_sanitize_tenant_id(tid),
+                request_id=req_id,
+                timeout=15.0,
+            )
+
+        cleaned = _strip_json_fences(getattr(resp, "content", ""))
+        parsed = json.loads(cleaned)
+        if not isinstance(parsed, dict):
+            raise ValueError("LLM response was valid JSON but not an object.")
+        return parsed, {
+            "ok": True,
+            "llm_calls": 1,
+            "model": getattr(resp, "model", None),
+            "tokens": int(getattr(resp, "total_tokens", 0) or 0),
+            "cached": bool(getattr(resp, "cached", False)),
+            "latency_ms": int(getattr(resp, "latency_ms", 0) or 0),
+            "fallback_reason": None,
+        }
+    except (LLMUnavailableError, TokenBudgetViolationError) as e:
+        return None, {
+            "ok": False,
+            "llm_calls": 0,
+            "model": None,
+            "tokens": 0,
+            "cached": False,
+            "latency_ms": 0,
+            "fallback_reason": str(e),
+        }
+    except Exception as e:
+        return None, {
+            "ok": False,
+            "llm_calls": 0,
+            "model": None,
+            "tokens": 0,
+            "cached": False,
+            "latency_ms": 0,
+            "fallback_reason": f"LLM invocation fallback: {str(e)[:180]}",
+        }
 
 # Canonical UDI field aliases mapped from real-world FDA GUDID, SAP MARA/MARC/MEAN, Veeva RIM, PLM columns
 CANONICAL_FIELD_ALIASES: Dict[str, Tuple[str, ...]] = {
@@ -448,6 +672,96 @@ def _extract_ifu_claims(chunks: List[str], filename: str) -> Dict[str, Any]:
     }
 
 
+def _enrich_ifu_with_smart_ai(
+    tid: str,
+    chunks: List[str],
+    filename: str,
+    det_info: Dict[str, Any],
+    ai_mode: str = "smart_auto",
+    ai_confidence_threshold: float = 0.85,
+) -> Dict[str, Any]:
+    """Evaluate deterministic IFU extraction confidence; escalate to llm_gateway only when ambiguous or forced."""
+    claims = dict(det_info.get("claims") or {})
+    gtins = list(det_info.get("referenced_gtins") or [])
+    identifiers = list(det_info.get("referenced_identifiers") or [])
+    full_text = "\n".join(str(c) for c in (chunks or []))
+
+    core_attrs = ("sterile", "sterilization_method", "single_use", "latex_indicator", "mri_safety")
+    found_core = sum(1 for a in core_attrs if a in claims)
+    det_conf = 0.96 if found_core >= 3 else (0.78 if found_core == 2 else (0.62 if found_core == 1 else 0.45))
+
+    ambiguity_reasons: List[str] = []
+    if len(full_text) >= 120 and found_core < 3:
+        ambiguity_reasons.append(f"Sparse deterministic IFU extraction ({found_core}/5 core clinical attributes matched)")
+    if len(full_text) >= 120 and not gtins and not identifiers:
+        ambiguity_reasons.append("No explicit GTIN or Catalog identifier detected in IFU header via regex")
+
+    routing = _resolve_smart_ai_routing(ai_mode, det_conf, ai_confidence_threshold, ambiguity_reasons)
+    llm_meta: Dict[str, Any] = {
+        "ok": False,
+        "llm_calls": 0,
+        "model": None,
+        "tokens": 0,
+        "cached": False,
+        "latency_ms": 0,
+        "fallback_reason": None,
+    }
+    engine_used = "deterministic_engine"
+
+    if routing["should_invoke_llm"] and full_text.strip():
+        sys_prompt = (
+            "You are a Medical Device UDI Regulatory Extraction Engine (FDA 21 CFR 830 / EU MDR). "
+            "Extract ONLY explicitly stated claims from the IFU document into strict JSON with keys: "
+            "claims (object mapping any of sterile ['true'|'false'], sterilization_method, single_use ['true'|'false'], "
+            "latex_indicator ['true'|'false'], mri_safety ['MR_SAFE'|'MR_CONDITIONAL'|'MR_UNSAFE'] to {value, excerpt}), "
+            "referenced_gtins (list of 14-digit strings), referenced_identifiers (list of catalog/model strings). "
+            "Omit attributes not clearly supported by text."
+        )
+        usr_prompt = f"Filename: {filename}\n\nIFU Excerpt:\n{full_text[:4500]}"
+        parsed_llm, llm_meta = _call_udi_llm_json(tid, sys_prompt, usr_prompt, max_tokens=600, temperature=0.0)
+        if parsed_llm:
+            engine_used = "hybrid_llm_gateway"
+            llm_claims = parsed_llm.get("claims") or {}
+            if isinstance(llm_claims, dict):
+                for attr, detail in llm_claims.items():
+                    if attr not in core_attrs:
+                        continue
+                    if isinstance(detail, dict) and detail.get("value") not in (None, ""):
+                        norm_val = _normalize_value(attr, detail.get("value"))
+                        if norm_val and attr not in claims:
+                            claims[attr] = {
+                                "value": norm_val,
+                                "excerpt": str(detail.get("excerpt") or "")[:240],
+                                "source_doc": filename,
+                                "extraction_method": "llm_gateway",
+                            }
+            for g in (parsed_llm.get("referenced_gtins") or []):
+                gs = re.sub(r"\D", "", str(g))
+                if len(gs) == 14 and gs not in gtins:
+                    gtins.append(gs)
+            for ident in (parsed_llm.get("referenced_identifiers") or []):
+                s_id = str(ident).strip()
+                if s_id and s_id not in identifiers:
+                    identifiers.append(s_id)
+        else:
+            engine_used = "deterministic_fallback"
+
+    enriched = dict(det_info)
+    enriched["claims"] = claims
+    enriched["referenced_gtins"] = gtins
+    enriched["referenced_identifiers"] = identifiers
+    enriched["ai_routing"] = {
+        **routing,
+        "engine_used": engine_used,
+        "llm_calls": llm_meta["llm_calls"],
+        "llm_model": llm_meta["model"],
+        "llm_tokens": llm_meta["tokens"],
+        "llm_cached": llm_meta["cached"],
+        "llm_fallback_reason": llm_meta["fallback_reason"],
+    }
+    return enriched
+
+
 # -----------------------------------------------------------------------------
 # Workspace Management & Ingestion (Zero Mock Data)
 # -----------------------------------------------------------------------------
@@ -458,6 +772,8 @@ def upload_udi_source(
     content_base64: Optional[str] = None,
     parsed_sheets: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     records: Optional[List[Dict[str, Any]]] = None,
+    ai_mode: str = "smart_auto",
+    ai_confidence_threshold: float = 0.85,
     actor: str = "Regulatory Data Steward",
     role: str = "Regulatory Data Steward",
 ) -> Dict[str, Any]:
@@ -556,7 +872,15 @@ def upload_udi_source(
             for srows in (parsed.get("sheets") or {}).values():
                 for r in srows:
                     chunks.append(" ".join(f"{k}: {v}" for k, v in r.items() if v))
-        ifu_info = _extract_ifu_claims(chunks, parsed["filename"])
+        det_ifu_info = _extract_ifu_claims(chunks, parsed["filename"])
+        ifu_info = _enrich_ifu_with_smart_ai(
+            tid=tid,
+            chunks=chunks,
+            filename=parsed["filename"],
+            det_info=det_ifu_info,
+            ai_mode=ai_mode,
+            ai_confidence_threshold=ai_confidence_threshold,
+        )
         ifu_entry = {
             "doc_id": source_id,
             "source_type": "ifu_pdf",
@@ -566,6 +890,7 @@ def upload_udi_source(
             "claims": ifu_info["claims"],
             "referenced_gtins": ifu_info["referenced_gtins"],
             "referenced_identifiers": ifu_info["referenced_identifiers"],
+            "ai_routing": ifu_info["ai_routing"],
             "chunks": chunks[:500],
             "uploaded_at": _now_iso(),
             "uploaded_by": actor,
@@ -577,7 +902,13 @@ def upload_udi_source(
             module="UDI_GOVERNANCE",
             action="UPLOAD_IFU_DOCUMENT",
             actor=actor,
-            payload={"doc_id": source_id, "filename": parsed["filename"], "claims_extracted": list(ifu_info["claims"].keys())},
+            payload={
+                "doc_id": source_id,
+                "filename": parsed["filename"],
+                "claims_extracted": list(ifu_info["claims"].keys()),
+                "ai_route_decision": ifu_info["ai_routing"]["route_decision"],
+                "engine_used": ifu_info["ai_routing"]["engine_used"],
+            },
             tenant_id=_sanitize_tenant_id(tid),
         )
         return {"status": "success", "ifu_document": {k: v for k, v in ifu_entry.items() if k != "chunks"}, "workspace": get_udi_workspace(tid)}
@@ -1029,6 +1360,9 @@ def run_udi_recover_reconciliation(
     target_market: Optional[str] = None,
     attribute_scope: Optional[List[str]] = None,
     fuzzy_threshold: float = 0.86,
+    ai_mode: str = "smart_auto",
+    ai_confidence_threshold: float = 0.85,
+    node_ai_configs: Optional[Dict[str, Dict[str, Any]]] = None,
     actor: str = "Regulatory Data Steward",
     role: str = "Regulatory Data Steward",
 ) -> Dict[str, Any]:
@@ -1229,6 +1563,108 @@ def run_udi_recover_reconciliation(
     open_exposure_usd = sum(d["estimated_rework_cost_usd"] for d in open_discs)
     resolved_exposure_usd = sum(d["estimated_rework_cost_usd"] for d in resolved_discs)
 
+    # Smart AI Routing: evaluate deterministic confidence & ambiguity before deciding on LLM escalation
+    eff_mode, eff_threshold, node_overrides = _resolve_effective_node_ai(
+        ai_mode,
+        ai_confidence_threshold,
+        node_ai_configs,
+        target_node_types=("rules", "conditional", "target", "hitl", "quarantine"),
+    )
+    fuzzy_groups = [g for g in groups if float(g.get("match_confidence", 1.0)) < 0.99]
+    conflicting_discs = [d for d in discrepancies if d.get("drift_category") == "CONFLICTING_SOURCES"]
+    missing_discs = [d for d in discrepancies if d.get("drift_category") in {"MISSING_IN_HA", "MISSING_IN_INTERNAL"}]
+    gtin_reissue_discs = [d for d in discrepancies if d.get("impact") == "GTIN_REISSUE"]
+
+    ambiguity_reasons: List[str] = []
+    det_conf = 0.98
+    if fuzzy_groups:
+        min_match_conf = min(float(g.get("match_confidence", 1.0)) for g in fuzzy_groups)
+        det_conf = min(det_conf, round(min_match_conf, 3))
+        ambiguity_reasons.append(f"{len(fuzzy_groups)} fuzzy product match(es) below 1.00 exact key confidence")
+    if conflicting_discs:
+        det_conf = min(det_conf, 0.78)
+        ambiguity_reasons.append(f"{len(conflicting_discs)} cross-system internal source conflict(s) (SAP vs. Veeva/PLM)")
+    if missing_discs:
+        det_conf = min(det_conf, 0.82)
+        ambiguity_reasons.append(f"{len(missing_discs)} unmatched orphan or missing HA baseline record(s)")
+
+    routing = _resolve_smart_ai_routing(eff_mode, det_conf, eff_threshold, ambiguity_reasons)
+    llm_meta = {
+        "ok": False,
+        "llm_calls": 0,
+        "model": None,
+        "tokens": 0,
+        "cached": False,
+        "latency_ms": 0,
+        "fallback_reason": None,
+    }
+    engine_used = "deterministic_engine"
+    ai_summary: Optional[str] = None
+
+    if routing["should_invoke_llm"] and discrepancies:
+        compact_excs = [
+            {
+                "exception_id": d["exception_id"],
+                "gtin": d["gtin"],
+                "catalog_number": d["catalog_number"],
+                "attribute": d["attribute"],
+                "drift_category": d["drift_category"],
+                "ha_value": d["ha_value"],
+                "source_values": d["source_values"],
+                "impact": d["impact"],
+                "severity": d["severity"],
+                "rework_cost_usd": d["estimated_rework_cost_usd"],
+            }
+            for d in discrepancies[:12]
+        ]
+        sys_prompt = (
+            "You are a Senior MedTech UDI Regulatory Compliance Copilot (FDA 21 CFR 830 / GS1 GTIN Allocation Rules). "
+            "Given deterministic UDI reconciliation discrepancies, return strict JSON with: "
+            "executive_summary (2 concise sentences summarizing top GTIN reissue risks and priority actions), "
+            "advisories (object mapping exception_id to a 1-sentence specific remediation recommendation)."
+        )
+        usr_prompt = (
+            f"Target Market: {target_market or 'ALL'}\n"
+            f"Total Exposure USD: {total_rework_usd}\n"
+            f"Ambiguity Signals: {json.dumps(ambiguity_reasons)}\n"
+            f"Discrepancies:\n{json.dumps(compact_excs)}"
+        )
+        parsed_llm, llm_meta = _call_udi_llm_json(tid, sys_prompt, usr_prompt, max_tokens=650, temperature=0.1)
+        if parsed_llm:
+            engine_used = "hybrid_llm_gateway"
+            ai_summary = str(parsed_llm.get("executive_summary") or "").strip() or None
+            advisories = parsed_llm.get("advisories") or {}
+            if isinstance(advisories, dict):
+                for d in discrepancies:
+                    adv = advisories.get(d["exception_id"])
+                    if isinstance(adv, str) and adv.strip():
+                        d["ai_advisory"] = adv.strip()[:320]
+        else:
+            engine_used = "deterministic_fallback"
+            ai_summary = (
+                f"Deterministic rule engine evaluated {len(groups)} product entities and flagged {len(discrepancies)} "
+                f"exception(s) ({len(gtin_reissue_discs)} GTIN reissue triggers, ${open_exposure_usd:,} open exposure). "
+                f"LLM escalation fell back cleanly to deterministic verdicts."
+            )
+
+    ai_telemetry = {
+        "mode_requested": _normalize_ai_mode(ai_mode),
+        "effective_mode": eff_mode,
+        "confidence_threshold": eff_threshold,
+        "deterministic_confidence": routing["deterministic_confidence"],
+        "route_decision": routing["route_decision"],
+        "engine_used": engine_used,
+        "llm_calls": llm_meta["llm_calls"],
+        "llm_model": llm_meta["model"],
+        "llm_tokens": llm_meta["tokens"],
+        "llm_cached": llm_meta["cached"],
+        "llm_latency_ms": llm_meta["latency_ms"],
+        "llm_fallback_reason": llm_meta["fallback_reason"],
+        "ambiguity_reasons": ambiguity_reasons,
+        "ai_summary": ai_summary,
+        "node_overrides_applied": node_overrides,
+    }
+
     run_summary = {
         "run_id": f"rec_{uuid.uuid4().hex[:10]}",
         "executed_at": _now_iso(),
@@ -1248,6 +1684,7 @@ def run_udi_recover_reconciliation(
         "estimated_rework_exposure_usd": total_rework_usd,
         "open_exposure_usd": open_exposure_usd,
         "resolved_exposure_usd": resolved_exposure_usd,
+        "ai_telemetry": ai_telemetry,
         "discrepancies": discrepancies,
         "matched_entities": matched_products[:250],
     }
@@ -1265,6 +1702,9 @@ def run_udi_recover_reconciliation(
             "total_entities": len(groups),
             "total_discrepancies": len(discrepancies),
             "gtin_reissue_count": run_summary["gtin_reissue_count"],
+            "ai_route_decision": ai_telemetry["route_decision"],
+            "engine_used": ai_telemetry["engine_used"],
+            "llm_calls": ai_telemetry["llm_calls"],
         },
         tenant_id=_sanitize_tenant_id(tid),
     )
@@ -1302,6 +1742,9 @@ def run_udi_prevent_gate(
     product_records: Optional[List[Dict[str, Any]]] = None,
     target_market: str = "US_FDA",
     strictness_mode: str = "STRICT",
+    ai_mode: str = "smart_auto",
+    ai_confidence_threshold: float = 0.85,
+    node_ai_configs: Optional[Dict[str, Dict[str, Any]]] = None,
     actor: str = "Regulatory Data Steward",
 ) -> Dict[str, Any]:
     store = _load_store()
@@ -1309,6 +1752,33 @@ def run_udi_prevent_gate(
     true_north = bucket.get("true_north_matrix", [])
     rules = [r for r in bucket.get("decision_rules", []) if r.get("enabled", True)]
     ifu_docs = bucket.get("ifu_documents", [])
+
+    # Resolve per-node AI overrides for PREVENT gate & IFU nodes
+    eff_mode, eff_threshold, node_overrides = _resolve_effective_node_ai(
+        ai_mode,
+        ai_confidence_threshold,
+        node_ai_configs,
+        target_node_types=("file_upload", "rules", "conditional", "quarantine", "target"),
+    )
+    ifu_llm_calls = 0
+    if eff_mode in {"smart_auto", "deep_llm"}:
+        for ifu in ifu_docs:
+            existing_claims = ifu.get("claims") or {}
+            chunks = ifu.get("chunks") or []
+            if chunks and (eff_mode == "deep_llm" or len(existing_claims) < 3):
+                enriched = _enrich_ifu_with_smart_ai(
+                    tid=tid,
+                    chunks=chunks,
+                    filename=ifu.get("filename", "IFU"),
+                    det_info=ifu,
+                    ai_mode=eff_mode,
+                    ai_confidence_threshold=eff_threshold,
+                )
+                ifu["claims"] = enriched["claims"]
+                ifu["referenced_gtins"] = enriched["referenced_gtins"]
+                ifu["referenced_identifiers"] = enriched["referenced_identifiers"]
+                ifu["ai_routing"] = enriched["ai_routing"]
+                ifu_llm_calls += int(enriched["ai_routing"].get("llm_calls", 0))
 
     # Build product bundles either from webhook payload OR uploaded internal workspace sources
     product_bundles: List[Dict[str, Any]] = []
@@ -1467,6 +1937,89 @@ def run_udi_prevent_gate(
             overall_verdict = v
             break
 
+    # Smart AI Routing for PREVENT Stop-Gate
+    ifu_contradictions = sum(
+        1 for r in results for f in r.get("findings", []) if f.get("rule_id") == "UDI-R12"
+    )
+    sparse_ifus = sum(1 for ifu in ifu_docs if len(ifu.get("claims") or {}) < 3)
+    ambiguity_reasons: List[str] = []
+    det_conf = 0.97
+    if ifu_contradictions > 0:
+        det_conf = min(det_conf, 0.76)
+        ambiguity_reasons.append(f"{ifu_contradictions} unstructured IFU vs. structured ERP/RIM clinical claim contradiction(s)")
+    if verdict_counts["HUMAN_REVIEW"] > 0:
+        det_conf = min(det_conf, 0.80)
+        ambiguity_reasons.append(f"{verdict_counts['HUMAN_REVIEW']} product(s) routed to HUMAN_REVIEW")
+    if sparse_ifus > 0:
+        det_conf = min(det_conf, 0.74)
+        ambiguity_reasons.append(f"{sparse_ifus} IFU document(s) had sparse deterministic claim extraction")
+
+    routing = _resolve_smart_ai_routing(eff_mode, det_conf, eff_threshold, ambiguity_reasons)
+    llm_meta = {
+        "ok": False,
+        "llm_calls": 0,
+        "model": None,
+        "tokens": 0,
+        "cached": False,
+        "latency_ms": 0,
+        "fallback_reason": None,
+    }
+    engine_used = "hybrid_llm_gateway" if ifu_llm_calls > 0 else "deterministic_engine"
+    ai_summary: Optional[str] = None
+
+    if routing["should_invoke_llm"] and results:
+        compact_findings = [
+            {
+                "product_key": r["product_key"],
+                "brand_name": r["brand_name"],
+                "verdict": r["verdict"],
+                "matched_ifu_files": r["matched_ifu_files"],
+                "findings": [
+                    {"rule_id": f.get("rule_id"), "attribute": f.get("attribute"), "verdict": f.get("verdict"), "reason": f.get("reason")}
+                    for f in r.get("findings", [])[:5]
+                ],
+            }
+            for r in results[:10]
+        ]
+        sys_prompt = (
+            "You are a UDI Pre-Submission Regulatory Readiness Advisor (FDA GUDID / EU MDR EUDAMED). "
+            "Given PREVENT Stop-Gate findings, return strict JSON with: "
+            "executive_summary (2 concise sentences explaining readiness blockers and recommended pre-submission fix sequence)."
+        )
+        usr_prompt = (
+            f"Target Market: {target_market} | Strictness: {strictness_mode} | Readiness: {readiness_score}%\n"
+            f"Overall Verdict: {overall_verdict}\n"
+            f"Results:\n{json.dumps(compact_findings)}"
+        )
+        parsed_llm, llm_meta = _call_udi_llm_json(tid, sys_prompt, usr_prompt, max_tokens=450, temperature=0.1)
+        if parsed_llm:
+            engine_used = "hybrid_llm_gateway"
+            ai_summary = str(parsed_llm.get("executive_summary") or "").strip() or None
+        else:
+            engine_used = "deterministic_fallback" if ifu_llm_calls == 0 else "hybrid_llm_gateway"
+            ai_summary = (
+                f"PREVENT Stop-Gate evaluated {total} SKU(s) for {target_market} ({readiness_score}% ready, verdict: {overall_verdict}). "
+                f"Deterministic True North precedence & IFU cross-check rules enforced cleanly."
+            )
+
+    ai_telemetry = {
+        "mode_requested": _normalize_ai_mode(ai_mode),
+        "effective_mode": eff_mode,
+        "confidence_threshold": eff_threshold,
+        "deterministic_confidence": routing["deterministic_confidence"],
+        "route_decision": routing["route_decision"],
+        "engine_used": engine_used,
+        "llm_calls": int(llm_meta["llm_calls"]) + ifu_llm_calls,
+        "llm_model": llm_meta["model"],
+        "llm_tokens": llm_meta["tokens"],
+        "llm_cached": llm_meta["cached"],
+        "llm_latency_ms": llm_meta["latency_ms"],
+        "llm_fallback_reason": llm_meta["fallback_reason"],
+        "ambiguity_reasons": ambiguity_reasons,
+        "ai_summary": ai_summary,
+        "node_overrides_applied": node_overrides,
+    }
+
     gate_summary = {
         "gate_id": f"gate_{uuid.uuid4().hex[:10]}",
         "executed_at": _now_iso(),
@@ -1477,6 +2030,7 @@ def run_udi_prevent_gate(
         "readiness_score_pct": readiness_score,
         "total_products_evaluated": total,
         "verdict_counts": verdict_counts,
+        "ai_telemetry": ai_telemetry,
         "results": results,
     }
 
@@ -1493,6 +2047,9 @@ def run_udi_prevent_gate(
             "overall_verdict": overall_verdict,
             "readiness_score_pct": readiness_score,
             "total_products": total,
+            "ai_route_decision": ai_telemetry["route_decision"],
+            "engine_used": ai_telemetry["engine_used"],
+            "llm_calls": ai_telemetry["llm_calls"],
         },
         tenant_id=_sanitize_tenant_id(tid),
     )
@@ -1563,6 +2120,339 @@ def decide_udi_remediation(
         metadata={"role": role},
     )
     return {"status": "success", "remediation": rem_entry, "audit_event": audit_evt, "workspace": get_udi_workspace(tid)}
+
+
+# -----------------------------------------------------------------------------
+# AI Rule Synthesis from Regulatory Text & AI 21 CFR Part 11 Justification Copilot
+# -----------------------------------------------------------------------------
+_SYNTHESIS_ALLOWED_ATTRS = list(COMPARE_ATTRIBUTES) + ["gtin", "commercial_status", "last_updated"]
+_SYNTHESIS_ALLOWED_DRIFTS = [
+    "CHANGED_DRIFT",
+    "CONFLICTING_SOURCES",
+    "FORMAT_INVALID",
+    "MISSING_IN_HA",
+    "MISSING_IN_INTERNAL",
+    "IFU_MISMATCH",
+]
+_SYNTHESIS_ALLOWED_IMPACTS = {"GTIN_REISSUE", "HA_UPDATE", "INTERNAL_SYNC"}
+_SYNTHESIS_ALLOWED_SEVERITIES = {"CRITICAL", "HIGH", "MEDIUM"}
+
+
+def _deterministic_parse_regulatory_rule(
+    regulatory_text: str,
+    next_rule_id: str,
+    target_market: str = "US_FDA",
+) -> Dict[str, Any]:
+    """Structured regulatory clause parser fallback when running deterministic mode or LLM fallback."""
+    txt = str(regulatory_text or "").strip()
+    low = txt.lower()
+
+    detected_attrs: List[str] = []
+    keyword_attr_map = [
+        (("sterile", "sterilization", "eto", "ethylene oxide", "gamma", "e-beam", "autoclave"), "sterile"),
+        (("sterilization method", "eto", "ethylene oxide", "gamma", "radiation"), "sterilization_method"),
+        (("single-use", "single use", "reusable", "reprocess", "do not reuse"), "single_use"),
+        (("latex", "natural rubber", "nrl"), "latex_indicator"),
+        (("mri", "mr safe", "mr conditional", "mr unsafe", "magnetic resonance"), "mri_safety"),
+        (("package quantity", "quantity", "device count", "pack size", "box of", "carton"), "package_quantity"),
+        (("unit of measure", "uom", "packaging level", "hierarchy", "base package"), "packaging_level"),
+        (("gtin", "check digit", "gs1", "udi-di", "primary di", "di format"), "gtin"),
+        (("gmdn", "emdn", "classification code"), "gmdn_code"),
+        (("brand", "trade name"), "brand_name"),
+        (("catalog", "ref number", "model number", "version"), "catalog_number"),
+        (("storage", "temperature", "cold chain", "refrigerat", "humidity"), "storage_conditions"),
+        (("shelf life", "expir", "use by"), "shelf_life_months"),
+        (("prescription", "rx", "otc", "over the counter"), "rx_otc"),
+        (("commercial distribution", "discontinued", "orphan", "market status"), "commercial_status"),
+    ]
+    for kws, attr in keyword_attr_map:
+        if any(k in low for k in kws) and attr not in detected_attrs:
+            detected_attrs.append(attr)
+
+    if not detected_attrs:
+        detected_attrs = ["device_description"]
+
+    # Determine impact & severity from regulatory phrasing
+    is_gtin_reissue = any(
+        w in low
+        for w in (
+            "new udi-di", "new di", "new gtin", "gtin reissue", "re-issue", "reissue",
+            "new device identifier", "allocate a new", "sterile", "single-use", "single use",
+            "latex", "mri", "package quantity", "check digit",
+        )
+    )
+    is_internal_sync = any(w in low for w in ("internal", "sync", "erp", "rim", "plm", "harmoniz"))
+
+    if is_gtin_reissue:
+        impact = "GTIN_REISSUE"
+        severity = "CRITICAL"
+        rework_cost = 65000
+    elif is_internal_sync:
+        impact = "INTERNAL_SYNC"
+        severity = "MEDIUM"
+        rework_cost = 12000
+    else:
+        impact = "HA_UPDATE"
+        severity = "HIGH"
+        rework_cost = 18000
+
+    drift_cats = ["CHANGED_DRIFT", "CONFLICTING_SOURCES"]
+    if "gtin" in detected_attrs or "format" in low or "check digit" in low or "gmdn" in low:
+        drift_cats = ["FORMAT_INVALID", "CHANGED_DRIFT"]
+    if "ifu" in low or "labeling" in low or "instructions for use" in low:
+        if "IFU_MISMATCH" not in drift_cats:
+            drift_cats.append("IFU_MISMATCH")
+
+    # Detect explicit citation (21 CFR ..., EU MDR ..., GS1 ...)
+    ref_match = re.search(
+        r"(FDA\s+21\s+CFR\s+[\d\.]+(?:\([a-z0-9]+\))*|21\s+CFR\s+[\d\.]+(?:\([a-z0-9]+\))*|EU\s+MDR\s+(?:Article|Annex)\s+[A-Z0-9\.\s]+|GS1\s+[A-Za-z0-9\s\-]+)",
+        txt,
+        re.IGNORECASE,
+    )
+    if ref_match:
+        reg_ref = ref_match.group(1).strip()[:80]
+    else:
+        reg_ref = "EU MDR Annex VI" if "EU" in str(target_market).upper() else "FDA 21 CFR 830.50"
+
+    attr_label = ", ".join(a.replace("_", " ").title() for a in detected_attrs[:2])
+    rule_name = f"{attr_label} Regulatory Compliance Trigger"
+    desc_excerpt = txt[:240] + ("..." if len(txt) > 240 else "")
+
+    return {
+        "rule_id": next_rule_id,
+        "name": rule_name,
+        "description": desc_excerpt,
+        "attributes": detected_attrs[:4],
+        "drift_categories": drift_cats,
+        "impact": impact,
+        "severity": severity,
+        "regulatory_ref": reg_ref,
+        "rework_cost_usd": rework_cost,
+        "enabled": True,
+        "ai_generated": True,
+        "target_market": target_market,
+        "rationale": f"Parsed from regulatory text targeting {', '.join(detected_attrs[:4])} under {reg_ref}.",
+    }
+
+
+def synthesize_udi_rule_from_text(
+    tid: str,
+    regulatory_text: str,
+    target_market: str = "US_FDA",
+    ai_mode: str = "smart_auto",
+    actor: str = "Regulatory Data Steward",
+) -> Dict[str, Any]:
+    clean_text = str(regulatory_text or "").strip()
+    if len(clean_text) < 12:
+        raise ValueError("Please paste a regulatory clause or rule requirement (at least 12 characters).")
+
+    store = _load_store()
+    bucket = _get_tenant_bucket(store, tid)
+    existing_rules = bucket.get("decision_rules", [])
+    existing_ids = {str(r.get("rule_id", "")).upper() for r in existing_rules}
+    idx = len(existing_rules) + 1
+    next_rule_id = f"UDI-R{idx:02d}"
+    while next_rule_id in existing_ids:
+        idx += 1
+        next_rule_id = f"UDI-R{idx:02d}"
+
+    mode = _normalize_ai_mode(ai_mode)
+    fallback_rule = _deterministic_parse_regulatory_rule(clean_text, next_rule_id, target_market)
+
+    llm_meta = {
+        "ok": False,
+        "llm_calls": 0,
+        "model": None,
+        "tokens": 0,
+        "cached": False,
+        "latency_ms": 0,
+        "fallback_reason": None,
+    }
+    engine_used = "deterministic_parser"
+    route_decision = "FORCED_DETERMINISTIC" if mode == "deterministic" else "AI_RULE_SYNTHESIS_LLM"
+    draft_rule = fallback_rule
+
+    if mode != "deterministic":
+        sys_prompt = (
+            "You are a Medical Device UDI Regulatory Architect (FDA 21 CFR 830, EU MDR Annex VI, GS1 GTIN Rules). "
+            "Convert the user's regulatory clause into a structured executable UDI rule in strict JSON with keys: "
+            "name (short rule title), description (clear rule summary), "
+            f"attributes (non-empty list chosen strictly from {_SYNTHESIS_ALLOWED_ATTRS}), "
+            f"drift_categories (non-empty list chosen strictly from {_SYNTHESIS_ALLOWED_DRIFTS}), "
+            "impact (one of GTIN_REISSUE, HA_UPDATE, INTERNAL_SYNC), "
+            "severity (one of CRITICAL, HIGH, MEDIUM), "
+            "regulatory_ref (exact citation like 'FDA 21 CFR 830.50' or 'EU MDR Annex VI Part C'), "
+            "rework_cost_usd (integer 10000..150000), rationale (1 sentence explaining why this impact applies)."
+        )
+        usr_prompt = f"Target Market: {target_market}\nRegulatory Clause:\n{clean_text[:3000]}"
+        parsed_llm, llm_meta = _call_udi_llm_json(tid, sys_prompt, usr_prompt, max_tokens=500, temperature=0.1)
+        if parsed_llm:
+            engine_used = "hybrid_llm_gateway"
+            raw_attrs = [a for a in (parsed_llm.get("attributes") or []) if a in _SYNTHESIS_ALLOWED_ATTRS]
+            raw_drifts = [d for d in (parsed_llm.get("drift_categories") or []) if d in _SYNTHESIS_ALLOWED_DRIFTS]
+            impact = str(parsed_llm.get("impact") or fallback_rule["impact"]).upper()
+            severity = str(parsed_llm.get("severity") or fallback_rule["severity"]).upper()
+            try:
+                cost = max(5000, min(500000, int(parsed_llm.get("rework_cost_usd") or fallback_rule["rework_cost_usd"])))
+            except (TypeError, ValueError):
+                cost = fallback_rule["rework_cost_usd"]
+
+            draft_rule = {
+                "rule_id": next_rule_id,
+                "name": str(parsed_llm.get("name") or fallback_rule["name"]).strip()[:120],
+                "description": str(parsed_llm.get("description") or fallback_rule["description"]).strip()[:360],
+                "attributes": raw_attrs or fallback_rule["attributes"],
+                "drift_categories": raw_drifts or fallback_rule["drift_categories"],
+                "impact": impact if impact in _SYNTHESIS_ALLOWED_IMPACTS else fallback_rule["impact"],
+                "severity": severity if severity in _SYNTHESIS_ALLOWED_SEVERITIES else fallback_rule["severity"],
+                "regulatory_ref": str(parsed_llm.get("regulatory_ref") or fallback_rule["regulatory_ref"]).strip()[:90],
+                "rework_cost_usd": cost,
+                "enabled": True,
+                "ai_generated": True,
+                "target_market": target_market,
+                "rationale": str(parsed_llm.get("rationale") or fallback_rule["rationale"]).strip()[:280],
+            }
+        else:
+            engine_used = "deterministic_fallback"
+
+    append_unified_audit_event(
+        module="UDI_GOVERNANCE",
+        action="AI_SYNTHESIZE_UDI_RULE",
+        actor=actor,
+        payload={
+            "rule_id": draft_rule["rule_id"],
+            "name": draft_rule["name"],
+            "impact": draft_rule["impact"],
+            "engine_used": engine_used,
+            "llm_calls": llm_meta["llm_calls"],
+        },
+        tenant_id=_sanitize_tenant_id(tid),
+    )
+
+    return {
+        "status": "success",
+        "draft_rule": draft_rule,
+        "requires_human_approval": True,
+        "ai_telemetry": {
+            "mode_requested": mode,
+            "route_decision": route_decision,
+            "engine_used": engine_used,
+            "llm_calls": llm_meta["llm_calls"],
+            "llm_model": llm_meta["model"],
+            "llm_tokens": llm_meta["tokens"],
+            "llm_cached": llm_meta["cached"],
+            "llm_fallback_reason": llm_meta["fallback_reason"],
+        },
+    }
+
+
+def draft_udi_remediation_justification(
+    tid: str,
+    exception_id: str,
+    decision: str = "APPROVE_GTIN_REISSUE",
+    ai_mode: str = "smart_auto",
+    actor: str = "Regulatory Data Steward",
+) -> Dict[str, Any]:
+    clean_decision = str(decision or "APPROVE_GTIN_REISSUE").strip().upper()
+    if clean_decision not in VALID_DECISIONS:
+        raise ValueError(f"Invalid decision '{decision}'. Expected: {sorted(VALID_DECISIONS)}")
+
+    store = _load_store()
+    bucket = _get_tenant_bucket(store, tid)
+    last_rec = bucket.get("last_recover_run") or {}
+    discs = last_rec.get("discrepancies") or []
+    exc = next((d for d in discs if d.get("exception_id") == exception_id), None)
+    if not exc:
+        raise ValueError(f"Exception '{exception_id}' not found in the active RECOVER reconciliation run.")
+
+    gtin = exc.get("gtin") or "N/A"
+    cat = exc.get("catalog_number") or exc.get("material_number") or "N/A"
+    brand = exc.get("brand_name") or "Device"
+    attr = exc.get("attribute") or "attribute"
+    ha_val = exc.get("ha_value") or "None"
+    src_vals = exc.get("source_values") or {}
+    src_str = ", ".join(f"{k}={v}" for k, v in src_vals.items()) or "internal sources"
+    reg_ref = exc.get("regulatory_ref") or "FDA 21 CFR 830"
+    cost = int(exc.get("estimated_rework_cost_usd") or 0)
+
+    decision_templates = {
+        "APPROVE_GTIN_REISSUE": (
+            f"Reviewed {exception_id} for {brand} (GTIN {gtin}, Catalog {cat}). Verified drift on '{attr}' "
+            f"(HA baseline: {ha_val} vs. internal {src_str}) triggers mandatory new Device Identifier allocation "
+            f"under {reg_ref}. Approving GTIN re-issue, label artwork revision, and FDA GUDID/EUDAMED submission "
+            f"to mitigate ${cost:,} rework exposure per 21 CFR Part 11."
+        ),
+        "SYNC_TO_RIM": (
+            f"Reviewed {exception_id} for {brand} (GTIN {gtin}, Catalog {cat}). Confirmed '{attr}' variance "
+            f"(HA baseline: {ha_val} vs. internal {src_str}) does not alter GTIN identity under {reg_ref}. "
+            f"Approving authoritative True North synchronization across SAP ERP / Veeva RIM and targeted "
+            f"Health Authority metadata update per 21 CFR Part 11."
+        ),
+        "WAIVE_WITH_RATIONALE": (
+            f"Reviewed {exception_id} for {brand} (GTIN {gtin}, Catalog {cat}) regarding '{attr}' "
+            f"(HA baseline: {ha_val} vs. internal {src_str}). Regulatory QA assessment confirms no safety, "
+            f"labeling, or GS1 GTIN allocation impact under {reg_ref}; formally waiving exception with documented "
+            f"rationale for 21 CFR Part 11 inspection traceability."
+        ),
+    }
+    fallback_text = decision_templates[clean_decision]
+
+    mode = _normalize_ai_mode(ai_mode)
+    llm_meta = {
+        "ok": False,
+        "llm_calls": 0,
+        "model": None,
+        "tokens": 0,
+        "cached": False,
+        "latency_ms": 0,
+        "fallback_reason": None,
+    }
+    engine_used = "deterministic_template"
+    draft_text = fallback_text
+
+    if mode != "deterministic":
+        sys_prompt = (
+            "You are a 21 CFR Part 11 Medical Device Regulatory Data Steward Copilot. "
+            "Draft a concise, audit-ready remediation justification (2-3 sentences, plain text, no markdown) "
+            "citing the exact Exception ID, GTIN, Catalog Number, drifted attribute, Health Authority vs. internal values, "
+            "and regulatory citation. Return strict JSON with key: justification."
+        )
+        usr_prompt = json.dumps({
+            "exception_id": exception_id,
+            "decision": clean_decision,
+            "brand_name": brand,
+            "gtin": gtin,
+            "catalog_number": cat,
+            "attribute": attr,
+            "ha_value": ha_val,
+            "source_values": src_vals,
+            "reason": exc.get("reason", ""),
+            "regulatory_ref": reg_ref,
+            "estimated_rework_cost_usd": cost,
+            "actor": actor,
+        })
+        parsed_llm, llm_meta = _call_udi_llm_json(tid, sys_prompt, usr_prompt, max_tokens=300, temperature=0.1)
+        if parsed_llm and str(parsed_llm.get("justification") or "").strip():
+            engine_used = "hybrid_llm_gateway"
+            draft_text = str(parsed_llm["justification"]).strip()[:600]
+        else:
+            engine_used = "deterministic_fallback"
+
+    return {
+        "status": "success",
+        "exception_id": exception_id,
+        "decision": clean_decision,
+        "draft_justification": draft_text,
+        "ai_telemetry": {
+            "mode_requested": mode,
+            "engine_used": engine_used,
+            "llm_calls": llm_meta["llm_calls"],
+            "llm_model": llm_meta["model"],
+            "llm_tokens": llm_meta["tokens"],
+            "llm_cached": llm_meta["cached"],
+            "llm_fallback_reason": llm_meta["fallback_reason"],
+        },
+    }
 
 
 # -----------------------------------------------------------------------------

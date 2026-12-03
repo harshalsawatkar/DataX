@@ -12,9 +12,71 @@ import {
   Sliders,
   ShieldCheck,
   Download,
+  Sparkles,
+  Cpu,
+  Brain,
 } from 'lucide-react';
 import { arrayBufferToBase64, SPREADSHEET_UPLOAD_EXTENSIONS } from '../../services/clientTempStorage';
 import { udiApi } from '../../services/apiClient';
+
+const AI_EXECUTION_MODES = [
+  {
+    id: 'smart_auto',
+    label: 'Smart Auto',
+    badge: 'Recommended',
+    desc: 'Runs deterministic rules first; escalates to LLM only on ambiguity or low confidence.',
+  },
+  {
+    id: 'deterministic',
+    label: 'Deterministic',
+    badge: 'Zero LLM',
+    desc: 'Strict GS1/FDA rules & regex only. Instant execution, zero LLM token usage.',
+  },
+  {
+    id: 'deep_llm',
+    label: 'Deep AI (LLM)',
+    badge: 'Governed LLM',
+    desc: 'Always invokes governed llm_gateway for deep extraction, reasoning & advisories.',
+  },
+];
+
+function getNodeAiRoleMeta(node, udiSourceType) {
+  const t = node?.type || '';
+  if (t === 'file_upload' || node?.kind === 'file_upload' || t === 'source') {
+    if (udiSourceType === 'ifu_pdf') {
+      return {
+        capability: 'Deep AI Unstructured IFU Claim Extraction',
+        hint: 'When escalated, llm_gateway extracts sterility, latex, single-use & MRI claims from messy PDFs/IFUs.',
+      };
+    }
+    return {
+      capability: 'AI Schema Harmonization & Alias Resolution',
+      hint: 'Assists column mapping & anomaly detection when non-standard ERP/RIM headers appear.',
+    };
+  }
+  if (t === 'rules' || t === 'rag' || t === 'vector_matcher') {
+    return {
+      capability: 'AI Regulatory Conflict & Ambiguity Reasoning',
+      hint: 'Augments 12 deterministic GTIN/UDI rules with LLM conflict synthesis & rule drafting.',
+    };
+  }
+  if (t === 'conditional' || t === 'router') {
+    return {
+      capability: 'AI Stop-Gate Escalation & Readiness Advisor',
+      hint: 'Explains HARD_BLOCK / HUMAN_REVIEW root causes and prioritizes pre-submission fixes.',
+    };
+  }
+  if (t === 'hitl' || t === 'quarantine') {
+    return {
+      capability: 'AI 21 CFR Part 11 Justification Copilot',
+      hint: 'Drafts audit-ready steward remediation rationales for human review & e-signature.',
+    };
+  }
+  return {
+    capability: 'AI Executive Regulatory Remediation Summary',
+    hint: 'Generates executive risk narrative alongside exported Excel/CSV/JSON remediation packs.',
+  };
+}
 
 function parseSpreadsheetClientSide(uint8Array) {
   const workbook = XLSX.read(uint8Array, { type: 'array' });
@@ -39,6 +101,7 @@ const UDI_SOURCE_ROLES = [
 export default function UdiNodeConfigModal({
   node,
   workspace,
+  globalAiMode = 'smart_auto',
   onClose,
   onUpdateNode,
   onDeleteNode,
@@ -55,6 +118,11 @@ export default function UdiNodeConfigModal({
   const [targetMarket, setTargetMarket] = useState(node?.config?.targetMarket || 'ALL');
   const [strictnessMode, setStrictnessMode] = useState(node?.config?.strictnessMode || 'STRICT');
   const [fuzzyThreshold, setFuzzyThreshold] = useState(node?.config?.fuzzyThreshold || 0.86);
+  const [aiEnabled, setAiEnabled] = useState(node?.config?.aiEnabled !== false);
+  const [aiMode, setAiMode] = useState(node?.config?.aiMode || globalAiMode || 'smart_auto');
+  const [aiConfidenceThreshold, setAiConfidenceThreshold] = useState(
+    node?.config?.aiConfidenceThreshold ?? 0.85
+  );
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   if (!node) return null;
@@ -63,6 +131,7 @@ export default function UdiNodeConfigModal({
   const isRuleNode = node.type === 'rules' || node.type === 'rag' || node.type === 'vector_matcher';
   const isTargetNode = node.type === 'target' || node.type === 'bigquery';
   const isQuarantineNode = node.type === 'quarantine' || node.type === 'hitl';
+  const aiRoleMeta = getNodeAiRoleMeta(node, udiSourceType);
 
   const activeRoleMeta = UDI_SOURCE_ROLES.find((r) => r.value === udiSourceType) || UDI_SOURCE_ROLES[1];
 
@@ -102,6 +171,8 @@ export default function UdiNodeConfigModal({
         contentBase64: base64,
         parsedSheets,
         size: file.size,
+        aiMode: aiEnabled ? aiMode : 'deterministic',
+        aiConfidenceThreshold: Number(aiConfidenceThreshold),
       });
     }
   };
@@ -115,6 +186,9 @@ export default function UdiNodeConfigModal({
         targetMarket,
         strictnessMode,
         fuzzyThreshold: Number(fuzzyThreshold),
+        aiEnabled,
+        aiMode: aiEnabled ? aiMode : 'deterministic',
+        aiConfidenceThreshold: Number(aiConfidenceThreshold),
       },
     });
     onClose();
@@ -386,6 +460,113 @@ export default function UdiNodeConfigModal({
               </div>
             </div>
           )}
+          {/* Universal Configurable AI Options for Every Node */}
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-[#F5F3FF]/80 via-[#F8FAFC] to-blue-50/60 dark:from-purple-950/20 dark:via-white/[0.03] dark:to-blue-950/20 border border-purple-200/80 dark:border-purple-500/20 space-y-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2">
+                <div className="w-7 h-7 rounded-lg bg-[#6D28D9] text-white flex items-center justify-center shrink-0 mt-0.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="font-bold text-[#0A0F1F] dark:text-white flex items-center gap-1.5">
+                    <span>AI Execution &amp; Smart Routing</span>
+                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-200">
+                      llm_gateway
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                    <span className="font-semibold text-purple-800 dark:text-purple-300">{aiRoleMeta.capability}:</span>{' '}
+                    {aiRoleMeta.hint}
+                  </p>
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer shrink-0 select-none">
+                <input
+                  type="checkbox"
+                  checked={aiEnabled}
+                  onChange={(e) => setAiEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-[#6D28D9] rounded cursor-pointer"
+                />
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  {aiEnabled ? 'AI On' : 'AI Off'}
+                </span>
+              </label>
+            </div>
+
+            {aiEnabled ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {AI_EXECUTION_MODES.map((m) => {
+                    const active = aiMode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setAiMode(m.id)}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          active
+                            ? 'bg-white dark:bg-[#1E1B2E] border-[#6D28D9] ring-2 ring-purple-500/20 shadow-xs'
+                            : 'bg-white/70 dark:bg-white/[0.02] border-slate-200 dark:border-white/[0.1] hover:border-purple-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className="font-bold text-[11px] text-[#0A0F1F] dark:text-white flex items-center gap-1">
+                            {m.id === 'smart_auto' ? (
+                              <Sparkles className="w-3 h-3 text-[#6D28D9]" />
+                            ) : m.id === 'deterministic' ? (
+                              <Cpu className="w-3 h-3 text-slate-600" />
+                            ) : (
+                              <Brain className="w-3 h-3 text-[#2D55F5]" />
+                            )}
+                            {m.label}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                              active
+                                ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-200'
+                                : 'bg-slate-100 text-slate-500 dark:bg-white/10'
+                            }`}
+                          >
+                            {m.badge}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">{m.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {aiMode === 'smart_auto' && (
+                  <div className="pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      <span>Smart Auto Escalation Confidence Threshold</span>
+                      <span className="font-mono font-bold text-[#6D28D9]">
+                        {Math.round(Number(aiConfidenceThreshold) * 100)}% ({Number(aiConfidenceThreshold).toFixed(2)})
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.50"
+                      max="0.99"
+                      step="0.01"
+                      value={aiConfidenceThreshold}
+                      onChange={(e) => setAiConfidenceThreshold(Number(e.target.value))}
+                      className="w-full accent-[#6D28D9]"
+                    />
+                    <div className="flex justify-between text-[10px] text-slate-500">
+                      <span>0.50 (Escalate rarely)</span>
+                      <span>0.85 (Balanced)</span>
+                      <span>0.99 (Escalate aggressively)</span>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] text-[11px] text-slate-600 dark:text-slate-300">
+                AI is disabled for this node. Execution will strictly use deterministic rules &amp; regex with 0 LLM calls.
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Footer */}

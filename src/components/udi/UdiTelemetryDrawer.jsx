@@ -17,8 +17,69 @@ import {
   Search,
   Plus,
   XCircle,
+  Sparkles,
+  Loader2,
+  CheckCircle2,
 } from 'lucide-react';
 import { udiApi } from '../../services/apiClient';
+
+function AiTelemetryBanner({ telemetry }) {
+  if (!telemetry) return null;
+  const route = telemetry.route_decision || 'DETERMINISTIC_SUFFICIENT';
+  const isLlm = telemetry.engine_used === 'hybrid_llm_gateway';
+  const isFallback = telemetry.engine_used === 'deterministic_fallback';
+
+  const badgeStyle = isLlm
+    ? 'bg-purple-100 text-purple-800 border-purple-300 dark:bg-purple-950/60 dark:text-purple-200 dark:border-purple-700'
+    : isFallback
+      ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700'
+      : 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-white/10 dark:text-slate-200 dark:border-white/15';
+
+  return (
+    <div className="rounded-xl border border-purple-200/80 dark:border-purple-500/25 bg-purple-50/50 dark:bg-purple-950/15 px-3.5 py-2.5 space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 font-bold text-purple-900 dark:text-purple-200">
+            <Sparkles className="w-3.5 h-3.5 text-[#6D28D9]" />
+            Smart AI Routing Telemetry
+          </span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${badgeStyle}`}>
+            {route}
+          </span>
+          <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/80 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200">
+            engine: {telemetry.engine_used}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-slate-600 dark:text-slate-300">
+          <span>mode: <strong>{telemetry.effective_mode || telemetry.mode_requested}</strong></span>
+          {telemetry.deterministic_confidence != null && (
+            <span>
+              det. conf: <strong>{Math.round(Number(telemetry.deterministic_confidence) * 100)}%</strong>
+              {telemetry.confidence_threshold != null ? ` (thr ${Math.round(Number(telemetry.confidence_threshold) * 100)}%)` : ''}
+            </span>
+          )}
+          <span>LLM calls: <strong>{telemetry.llm_calls ?? 0}</strong></span>
+          {telemetry.llm_tokens > 0 && <span>tokens: <strong>{telemetry.llm_tokens}</strong></span>}
+        </div>
+      </div>
+      {telemetry.ai_summary && (
+        <div className="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
+          {telemetry.ai_summary}
+        </div>
+      )}
+      {Array.isArray(telemetry.ambiguity_reasons) && telemetry.ambiguity_reasons.length > 0 && (
+        <div className="text-[10px] text-purple-800 dark:text-purple-300">
+          Escalation signals: {telemetry.ambiguity_reasons.join(' · ')}
+        </div>
+      )}
+      {telemetry.llm_fallback_reason && (
+        <div className="text-[10px] text-amber-700 dark:text-amber-300 font-mono">
+          Fallback note: {telemetry.llm_fallback_reason}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const IMPACT_STYLES = {
   GTIN_REISSUE: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800',
@@ -42,10 +103,13 @@ export default function UdiTelemetryDrawer({
   onHeightChange,
   workspace,
   activeRole,
+  globalAiMode = 'smart_auto',
   onRefreshWorkspace,
   onDeleteSource,
   onSaveRules,
+  onSynthesizeRule,
   onDecideRemediation,
+  onDraftJustification,
   busyAction,
 }) {
   const [windowMode, setWindowMode] = useState('docked'); // 'docked' | 'floating'
@@ -88,6 +152,12 @@ export default function UdiTelemetryDrawer({
     severity: 'HIGH',
     rework_cost_usd: 25000,
   });
+
+  // AI Rule Synthesis Panel
+  const [showAiRulePanel, setShowAiRulePanel] = useState(false);
+  const [aiRulePrompt, setAiRulePrompt] = useState('');
+  const [aiRuleMarket, setAiRuleMarket] = useState('US_FDA');
+  const [aiDraftResult, setAiDraftResult] = useState(null);
 
   // Remediation Modal
   const [remediateTarget, setRemediateTarget] = useState(null);
@@ -424,6 +494,8 @@ export default function UdiTelemetryDrawer({
                 </div>
               </div>
 
+              {recoverRun?.ai_telemetry && <AiTelemetryBanner telemetry={recoverRun.ai_telemetry} />}
+
               {!recoverRun ? (
                 <div className="p-8 text-center text-slate-500">
                   Click any upload node on the canvas to attach FDA GUDID / SAP / Veeva / PLM files, then click <strong>Run RECOVER</strong>.
@@ -464,6 +536,12 @@ export default function UdiTelemetryDrawer({
                               <div className="text-[11px] text-slate-500 truncate">
                                 {Object.entries(d.source_values || {}).map(([k, v]) => `${k}=${v}`).join(' | ') || '—'}
                               </div>
+                              {d.ai_advisory && (
+                                <div className="mt-0.5 text-[10px] text-purple-700 dark:text-purple-300 flex items-center gap-1" title={d.ai_advisory}>
+                                  <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                                  <span className="truncate">{d.ai_advisory}</span>
+                                </div>
+                              )}
                             </td>
                             <td className="py-2 px-3">
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${IMPACT_STYLES[d.impact] || ''}`}>
@@ -524,6 +602,8 @@ export default function UdiTelemetryDrawer({
                 </div>
               ) : (
                 <>
+                  {preventRun?.ai_telemetry && <AiTelemetryBanner telemetry={preventRun.ai_telemetry} />}
+
                   <div className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${VERDICT_STYLES[preventRun.overall_verdict] || ''}`}>
                     <div className="font-bold font-mono text-sm">
                       Overall Stop-Gate Verdict: {preventRun.overall_verdict}
@@ -581,14 +661,27 @@ export default function UdiTelemetryDrawer({
           {/* TAB: RULES & TRUE NORTH */}
           {activeTab === 'rules' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-slate-900 dark:text-white">
-                  12 Configurable GTIN / UDI Decision Rules &amp; True North Matrix
+                  {editableRules.length} Configurable GTIN / UDI Decision Rules &amp; True North Matrix
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowNewRuleForm((v) => !v)}
+                    onClick={() => {
+                      setShowAiRulePanel((v) => !v);
+                      setShowNewRuleForm(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-800 dark:bg-purple-950/40 dark:text-purple-200 dark:border-purple-700 font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#6D28D9]" /> AI Generate Rule
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNewRuleForm((v) => !v);
+                      setShowAiRulePanel(false);
+                    }}
                     className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add Rule
@@ -603,6 +696,112 @@ export default function UdiTelemetryDrawer({
                   </button>
                 </div>
               </div>
+
+              {showAiRulePanel && (
+                <div className="p-4 rounded-xl border border-purple-200 dark:border-purple-700/50 bg-purple-50/50 dark:bg-purple-950/20 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-purple-900 dark:text-purple-200">
+                      <Sparkles className="w-4 h-4 text-[#6D28D9]" />
+                      <span>AI Generate Rule from Regulatory Text (Human-in-the-Loop)</span>
+                    </div>
+                    <select
+                      value={aiRuleMarket}
+                      onChange={(e) => setAiRuleMarket(e.target.value)}
+                      className="px-2.5 py-1 rounded-lg border border-purple-200 bg-white dark:bg-slate-900 text-[11px] font-semibold"
+                    >
+                      <option value="US_FDA">US FDA (21 CFR 830)</option>
+                      <option value="EU_MDR">EU MDR (Annex VI)</option>
+                      <option value="ALL">Global (FDA + EU MDR + GS1)</option>
+                    </select>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={aiRulePrompt}
+                    onChange={(e) => setAiRulePrompt(e.target.value)}
+                    placeholder="Paste an FDA 21 CFR 830, EU MDR Annex VI, or GS1 clause — e.g.: 'Per EU MDR Annex VI Part C, any change to storage temperature limits or shelf life exceeding 6 months requires a Health Authority EUDAMED update within 30 days.'"
+                    className="w-full px-3 py-2 rounded-xl border border-purple-200 dark:border-purple-700/50 bg-white dark:bg-slate-900 text-xs"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                      AI drafts a structured rule for your review. Nothing is activated until you approve and save.
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyAction === 'synthesize_rule' || aiRulePrompt.trim().length < 12}
+                      onClick={async () => {
+                        if (!onSynthesizeRule) return;
+                        const res = await onSynthesizeRule({
+                          regulatoryText: aiRulePrompt.trim(),
+                          targetMarket: aiRuleMarket,
+                          aiMode: globalAiMode,
+                        });
+                        if (res?.draft_rule) {
+                          setAiDraftResult(res);
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                    >
+                      {busyAction === 'synthesize_rule' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>{busyAction === 'synthesize_rule' ? 'Synthesizing…' : 'Draft Rule with AI'}</span>
+                    </button>
+                  </div>
+
+                  {aiDraftResult?.draft_rule && (
+                    <div className="p-3.5 rounded-xl bg-white dark:bg-[#18181C] border border-purple-300 dark:border-purple-700 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-[#6D28D9]">{aiDraftResult.draft_rule.rule_id}</span>
+                          <span className="font-bold text-slate-900 dark:text-white">{aiDraftResult.draft_rule.name}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${IMPACT_STYLES[aiDraftResult.draft_rule.impact] || ''}`}>
+                            {aiDraftResult.draft_rule.impact} · {aiDraftResult.draft_rule.severity}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          engine: {aiDraftResult.ai_telemetry?.engine_used} · calls: {aiDraftResult.ai_telemetry?.llm_calls ?? 0}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                        <div><span className="text-slate-400">Attributes:</span> <span className="font-mono font-semibold">{(aiDraftResult.draft_rule.attributes || []).join(', ')}</span></div>
+                        <div><span className="text-slate-400">Citation:</span> <span className="font-semibold">{aiDraftResult.draft_rule.regulatory_ref}</span></div>
+                        <div><span className="text-slate-400">Rework Cost:</span> <span className="font-mono font-semibold">${Number(aiDraftResult.draft_rule.rework_cost_usd || 0).toLocaleString()}</span></div>
+                      </div>
+                      {aiDraftResult.draft_rule.rationale && (
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                          {aiDraftResult.draft_rule.rationale}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setAiDraftResult(null)}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold cursor-pointer"
+                        >
+                          Discard Draft
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const updated = [...editableRules, aiDraftResult.draft_rule];
+                            setEditableRules(updated);
+                            await onSaveRules({ decisionRules: updated, trueNorthMatrix: editableMatrix });
+                            setAiDraftResult(null);
+                            setAiRulePrompt('');
+                            setShowAiRulePanel(false);
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Approve &amp; Save Rule
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {showNewRuleForm && (
                 <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/40 grid grid-cols-1 md:grid-cols-4 gap-2">
@@ -644,6 +843,11 @@ export default function UdiTelemetryDrawer({
                           <td className="py-2 px-2.5">
                             <span className="font-mono font-bold mr-1.5">{r.rule_id}</span>
                             <span className="font-semibold">{r.name}</span>
+                            {r.ai_generated && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                                AI
+                              </span>
+                            )}
                           </td>
                           <td className="py-2 px-2.5">
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${IMPACT_STYLES[r.impact] || ''}`}>
@@ -890,8 +1094,33 @@ export default function UdiTelemetryDrawer({
               <input type="text" value={remActor} onChange={(e) => setRemActor(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-900" />
             </label>
             <label className="block">
-              <span className="font-semibold">21 CFR Part 11 Justification *</span>
-              <textarea rows={3} required value={remJustification} onChange={(e) => setRemJustification(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-900" placeholder="Document regulatory justification..." />
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold">21 CFR Part 11 Justification *</span>
+                <button
+                  type="button"
+                  disabled={busyAction === 'draft_justification'}
+                  onClick={async () => {
+                    if (!onDraftJustification || !remediateTarget) return;
+                    const res = await onDraftJustification({
+                      exceptionId: remediateTarget.exception_id,
+                      decision: remDecision,
+                      aiMode: globalAiMode,
+                    });
+                    if (res?.draft_justification) {
+                      setRemJustification(res.draft_justification);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  {busyAction === 'draft_justification' ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3 h-3 text-[#6D28D9]" />
+                  )}
+                  <span>{busyAction === 'draft_justification' ? 'Drafting…' : 'AI Draft Justification'}</span>
+                </button>
+              </div>
+              <textarea rows={4} required value={remJustification} onChange={(e) => setRemJustification(e.target.value)} className="mt-1.5 w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-900" placeholder="Document regulatory justification or click AI Draft Justification..." />
             </label>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setRemediateTarget(null)} className="px-4 py-2 rounded-full border text-xs font-semibold cursor-pointer">Cancel</button>

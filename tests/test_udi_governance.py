@@ -272,3 +272,125 @@ def test_prevent_stop_gate_and_ifu_contradiction():
     )
     assert clean_gate["overall_verdict"] == "PASS"
     assert clean_gate["readiness_score_pct"] == 100.0
+    assert clean_gate["ai_telemetry"]["route_decision"] == "DETERMINISTIC_SUFFICIENT"
+    assert clean_gate["ai_telemetry"]["llm_calls"] == 0
+
+
+def test_smart_ai_routing_and_per_node_overrides(monkeypatch):
+    tid = _new_tenant()
+    ha_rows = [
+        {
+            "PrimaryDI": "00811111000021",
+            "CatalogNumber": "CAT-202",
+            "PackagingLevel": "BOX",
+            "Market": "US_FDA",
+            "BrandName": "SurgiCath",
+            "Sterile": "true",
+            "SingleUse": "true",
+            "PackageQuantity": "5",
+            "GMDNCode": "35123",
+        }
+    ]
+    sap_rows = [{**ha_rows[0], "PackageQuantity": "10"}]
+    veeva_rows = [{**ha_rows[0], "PackageQuantity": "5"}]
+    udi.upload_udi_source(tid, "ha_gudid", "ha.csv", content_base64=_b64_csv(ha_rows))
+    udi.upload_udi_source(tid, "sap_erp", "sap.csv", content_base64=_b64_csv(sap_rows))
+    udi.upload_udi_source(tid, "veeva_rim", "veeva.csv", content_base64=_b64_csv(veeva_rows))
+
+    # 1. Forced deterministic -> 0 LLM calls
+    det_res = udi.run_udi_recover_reconciliation(tid, ai_mode="deterministic")
+    assert det_res["ai_telemetry"]["route_decision"] == "FORCED_DETERMINISTIC"
+    assert det_res["ai_telemetry"]["llm_calls"] == 0
+
+    # 2. Smart Auto with mocked llm_gateway escalates because SAP vs Veeva conflict lowers confidence below 0.85
+    class _FakeResp:
+        content = json.dumps({
+            "executive_summary": "SAP and Veeva conflict on package_quantity (10 vs 5) triggers a GS1 GTIN reissue review.",
+            "advisories": {},
+        })
+        model = "gpt-4o-mini"
+        total_tokens = 142
+        cached = False
+        latency_ms = 210
+
+    monkeypatch.setattr(udi.llm_gateway, "chat_completion", lambda **kwargs: _FakeResp())
+    smart_res = udi.run_udi_recover_reconciliation(tid, ai_mode="smart_auto", ai_confidence_threshold=0.85)
+    assert smart_res["ai_telemetry"]["route_decision"] == "SMART_ESCALATED_TO_LLM"
+    assert smart_res["ai_telemetry"]["engine_used"] == "hybrid_llm_gateway"
+    assert smart_res["ai_telemetry"]["llm_calls"] == 1
+    assert "package_quantity" in smart_res["ai_telemetry"]["ai_summary"]
+
+    # 3. Per-node AI disable override forces deterministic even when global is smart_auto
+    node_off_res = udi.run_udi_recover_reconciliation(
+        tid,
+        ai_mode="smart_auto",
+        node_ai_configs={"rules-node-1": {"nodeType": "rules", "aiEnabled": False}},
+    )
+    assert node_off_res["ai_telemetry"]["route_decision"] == "FORCED_DETERMINISTIC"
+    assert node_off_res["ai_telemetry"]["llm_calls"] == 0
+    assert "rules-node-1:disabled" in node_off_res["ai_telemetry"]["node_overrides_applied"]
+
+
+def test_ai_rule_synthesis_and_justification_copilot(monkeypatch):
+    tid = _new_tenant()
+
+    # Deterministic regulatory clause parsing (no LLM)
+    synth_det = udi.synthesize_udi_rule_from_text(
+        tid=tid,
+        regulatory_text="Per EU MDR Annex VI Part C, any change to MRI safety classification or sterility requires a new UDI-DI / GTIN reissue.",
+        target_market="EU_MDR",
+        ai_mode="deterministic",
+    )
+    assert synth_det["status"] == "success"
+    assert synth_det["requires_human_approval"] is True
+    assert synth_det["draft_rule"]["impact"] == "GTIN_REISSUE"
+    assert "mri_safety" in synth_det["draft_rule"]["attributes"]
+    assert synth_det["ai_telemetry"]["llm_calls"] == 0
+
+    # Mocked LLM rule synthesis
+    class _FakeRuleResp:
+        content = json.dumps({
+            "name": "Cold Chain Storage Drift Rule",
+            "description": "Triggers HA update when storage conditions drift across ERP and RIM.",
+            "attributes": ["storage_conditions", "shelf_life_months"],
+            "drift_categories": ["CHANGED_DRIFT", "CONFLICTING_SOURCES"],
+            "impact": "HA_UPDATE",
+            "severity": "HIGH",
+            "regulatory_ref": "EU MDR Annex VI Part C",
+            "rework_cost_usd": 22000,
+            "rationale": "Storage condition updates require EUDAMED metadata submission without new GTIN.",
+        })
+        model = "gpt-4o-mini"
+        total_tokens = 180
+        cached = False
+        latency_ms = 190
+
+    monkeypatch.setattr(udi.llm_gateway, "chat_completion", lambda **kwargs: _FakeRuleResp())
+    synth_llm = udi.synthesize_udi_rule_from_text(
+        tid=tid,
+        regulatory_text="Changes to cold chain storage temperature or shelf life must update EUDAMED within 30 days.",
+        target_market="EU_MDR",
+        ai_mode="smart_auto",
+    )
+    assert synth_llm["draft_rule"]["impact"] == "HA_UPDATE"
+    assert "storage_conditions" in synth_llm["draft_rule"]["attributes"]
+    assert synth_llm["ai_telemetry"]["engine_used"] == "hybrid_llm_gateway"
+    assert synth_llm["ai_telemetry"]["llm_calls"] == 1
+
+    # Justification Copilot on an active RECOVER exception
+    ha_rows = [{"PrimaryDI": "00811111000014", "CatalogNumber": "CAT-9", "BrandName": "CardioFlex", "Sterile": "false", "SingleUse": "true", "PackageQuantity": "1", "PackagingLevel": "EACH", "Market": "US_FDA"}]
+    sap_rows = [{**ha_rows[0], "Sterile": "true"}]
+    udi.upload_udi_source(tid, "ha_gudid", "ha.csv", content_base64=_b64_csv(ha_rows))
+    udi.upload_udi_source(tid, "sap_erp", "sap.csv", content_base64=_b64_csv(sap_rows))
+    rec = udi.run_udi_recover_reconciliation(tid, ai_mode="deterministic")
+    exc_id = rec["discrepancies"][0]["exception_id"]
+
+    draft_det = udi.draft_udi_remediation_justification(
+        tid=tid,
+        exception_id=exc_id,
+        decision="APPROVE_GTIN_REISSUE",
+        ai_mode="deterministic",
+    )
+    assert exc_id in draft_det["draft_justification"]
+    assert "00811111000014" in draft_det["draft_justification"]
+    assert draft_det["ai_telemetry"]["llm_calls"] == 0

@@ -40,6 +40,12 @@ const UDI_RBAC_ROLES = [
   'Read-Only Auditor',
 ];
 
+const GLOBAL_AI_MODES = [
+  { id: 'smart_auto', label: 'Smart Auto', title: 'Deterministic first; escalates to LLM only when ambiguous' },
+  { id: 'deterministic', label: 'Deterministic', title: '100% deterministic rules only (0 LLM calls)' },
+  { id: 'deep_llm', label: 'Deep AI', title: 'Always invoke governed LLM Gateway for enrichment & advisories' },
+];
+
 export default function UdiCanvasStudio({
   pipelineName,
   nodes = [],
@@ -51,6 +57,8 @@ export default function UdiCanvasStudio({
   workspace,
   activeRole,
   onRoleChange,
+  globalAiMode = 'smart_auto',
+  onGlobalAiModeChange,
   onUploadUdiFile,
   onDeleteUdiSource,
   onRunRecover,
@@ -250,6 +258,20 @@ export default function UdiCanvasStudio({
     };
   }, [isPanning, draggingNodeId, drawingEdge, nodes, onNodesChange, pan.x, pan.y, zoom]);
 
+  const buildNodeAiConfigs = useCallback(() => {
+    const map = {};
+    for (const n of nodes) {
+      map[n.id] = {
+        nodeType: n.type,
+        title: n.title,
+        aiEnabled: n.config?.aiEnabled !== false,
+        aiMode: n.config?.aiMode || globalAiMode || 'smart_auto',
+        aiConfidenceThreshold: Number(n.config?.aiConfidenceThreshold ?? 0.85),
+      };
+    }
+    return map;
+  }, [nodes, globalAiMode]);
+
   const executeCanvasMode = async (mode) => {
     setIsSimulatingRun(true);
     setSimStage(1);
@@ -260,10 +282,29 @@ export default function UdiCanvasStudio({
     try {
       await new Promise((r) => setTimeout(r, 240));
       setSimStage(2);
+      const nodeAiConfigs = buildNodeAiConfigs();
+      const ruleNode = nodes.find((n) => n.type === 'rules' || n.type === 'rag');
+      const targetMarket = ruleNode?.config?.targetMarket || (mode === 'recover' ? 'ALL' : 'US_FDA');
+      const strictnessMode = ruleNode?.config?.strictnessMode || 'STRICT';
+      const fuzzyThreshold = Number(ruleNode?.config?.fuzzyThreshold || 0.86);
+      const aiConfidenceThreshold = Number(ruleNode?.config?.aiConfidenceThreshold ?? 0.85);
+
       if (mode === 'recover') {
-        await onRunRecover({ targetMarket: 'ALL', fuzzyThreshold: 0.86 });
+        await onRunRecover({
+          targetMarket,
+          fuzzyThreshold,
+          aiMode: globalAiMode,
+          aiConfidenceThreshold,
+          nodeAiConfigs,
+        });
       } else {
-        await onRunPrevent({ targetMarket: 'US_FDA', strictnessMode: 'STRICT' });
+        await onRunPrevent({
+          targetMarket: targetMarket === 'ALL' ? 'US_FDA' : targetMarket,
+          strictnessMode,
+          aiMode: globalAiMode,
+          aiConfidenceThreshold,
+          nodeAiConfigs,
+        });
       }
       setSimStage(3);
       await new Promise((r) => setTimeout(r, 220));
@@ -381,6 +422,16 @@ export default function UdiCanvasStudio({
         { label: 'Queue', value: `${held} item(s)` },
       ];
     }
+
+    const effectiveNodeAi =
+      node.config?.aiEnabled === false
+        ? 'AI Off (Det.)'
+        : (node.config?.aiMode || globalAiMode || 'smart_auto') === 'deep_llm'
+          ? 'Deep AI (LLM)'
+          : (node.config?.aiMode || globalAiMode || 'smart_auto') === 'deterministic'
+            ? 'Deterministic'
+            : 'Smart Auto AI';
+    meta.specs = [...meta.specs, { label: 'AI Mode', value: effectiveNodeAi }];
     return meta;
   };
 
@@ -422,6 +473,32 @@ export default function UdiCanvasStudio({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Global Smart AI Mode Toggle */}
+          <div
+            className="inline-flex items-center rounded-full border border-purple-200 dark:border-purple-500/30 bg-purple-50/70 dark:bg-purple-950/30 p-0.5"
+            title="Global AI Execution Mode (can be overridden per node)"
+          >
+            {GLOBAL_AI_MODES.map((m) => {
+              const active = globalAiMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  title={m.title}
+                  onClick={() => onGlobalAiModeChange && onGlobalAiModeChange(m.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                    active
+                      ? 'bg-[#6D28D9] text-white shadow-xs'
+                      : 'text-purple-800 dark:text-purple-200 hover:bg-purple-100/80 dark:hover:bg-purple-900/40'
+                  }`}
+                >
+                  {m.id === 'smart_auto' && <Sparkles className="w-3 h-3" />}
+                  <span>{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
             onClick={onOpenTemplateGallery}
@@ -842,6 +919,7 @@ export default function UdiCanvasStudio({
           key={activeConfigNode?.id || 'none'}
           node={activeConfigNode}
           workspace={workspace}
+          globalAiMode={globalAiMode}
           onClose={() => onSetActiveConfigNodeId(null)}
           onUpdateNode={handleUpdateNode}
           onDeleteNode={handleDeleteNode}

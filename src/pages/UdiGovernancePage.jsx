@@ -21,6 +21,7 @@ export default function UdiGovernancePage() {
   const [telemetryHeight, setTelemetryHeight] = useState(320);
 
   const [activeRole, setActiveRole] = useState('Compliance Controller');
+  const [globalAiMode, setGlobalAiMode] = useState('smart_auto');
   const [workspace, setWorkspace] = useState(null);
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState('');
@@ -78,7 +79,14 @@ export default function UdiGovernancePage() {
     );
   };
 
-  const handleUploadUdiFile = async ({ sourceType, fileName, contentBase64, parsedSheets = null }) => {
+  const handleUploadUdiFile = async ({
+    sourceType,
+    fileName,
+    contentBase64,
+    parsedSheets = null,
+    aiMode = globalAiMode,
+    aiConfidenceThreshold = 0.85,
+  }) => {
     setBusyAction('upload');
     try {
       const res = await udiApi.uploadSource({
@@ -86,11 +94,17 @@ export default function UdiGovernancePage() {
         fileName,
         contentBase64,
         parsedSheets,
+        aiMode,
+        aiConfidenceThreshold,
         actor: 'Regulatory Data Steward',
         role: activeRole,
       });
       setWorkspace(res.workspace);
-      toast.success(`Ingested "${fileName}" into ${sourceType.toUpperCase()}.`, 'Source Uploaded');
+      const ifuRoute = res?.ifu_document?.ai_routing?.route_decision;
+      toast.success(
+        `Ingested "${fileName}" into ${sourceType.toUpperCase()}${ifuRoute ? ` (${ifuRoute})` : ''}.`,
+        'Source Uploaded'
+      );
     } catch (err) {
       toast.error(err.message || `Failed to upload ${fileName}`, 'Upload Error');
     } finally {
@@ -111,20 +125,30 @@ export default function UdiGovernancePage() {
     }
   };
 
-  const handleRunRecover = async ({ targetMarket = 'ALL', fuzzyThreshold = 0.86 } = {}) => {
+  const handleRunRecover = async ({
+    targetMarket = 'ALL',
+    fuzzyThreshold = 0.86,
+    aiMode = globalAiMode,
+    aiConfidenceThreshold = 0.85,
+    nodeAiConfigs = null,
+  } = {}) => {
     setBusyAction('recover');
     try {
       const res = await udiApi.runRecover({
         targetMarket,
         fuzzyThreshold,
+        aiMode,
+        aiConfidenceThreshold,
+        nodeAiConfigs,
         actor: 'Regulatory Data Steward',
         role: activeRole,
       });
       await loadWorkspace();
       setTelemetryTab('recover');
       setIsTelemetryOpen(true);
+      const route = res?.ai_telemetry?.route_decision;
       toast.success(
-        `Matched ${res.total_matched_entities} entities · ${res.total_discrepancies} discrepancies (${res.gtin_reissue_count} GTIN re-issues).`,
+        `Matched ${res.total_matched_entities} entities · ${res.total_discrepancies} discrepancies (${res.gtin_reissue_count} GTIN re-issues)${route ? ` · AI: ${route}` : ''}.`,
         'RECOVER Complete'
       );
     } catch (err) {
@@ -134,23 +158,77 @@ export default function UdiGovernancePage() {
     }
   };
 
-  const handleRunPrevent = async ({ targetMarket = 'US_FDA', strictnessMode = 'STRICT' } = {}) => {
+  const handleRunPrevent = async ({
+    targetMarket = 'US_FDA',
+    strictnessMode = 'STRICT',
+    aiMode = globalAiMode,
+    aiConfidenceThreshold = 0.85,
+    nodeAiConfigs = null,
+  } = {}) => {
     setBusyAction('prevent');
     try {
       const res = await udiApi.runPreventGate({
         targetMarket,
         strictnessMode,
+        aiMode,
+        aiConfidenceThreshold,
+        nodeAiConfigs,
         actor: 'Regulatory Data Steward',
       });
       await loadWorkspace();
       setTelemetryTab('prevent');
       setIsTelemetryOpen(true);
+      const route = res?.ai_telemetry?.route_decision;
       toast.success(
-        `Verdict: ${res.overall_verdict} · Readiness Score: ${res.readiness_score_pct}% (${res.total_products_evaluated} products).`,
+        `Verdict: ${res.overall_verdict} · Readiness Score: ${res.readiness_score_pct}% (${res.total_products_evaluated} products)${route ? ` · AI: ${route}` : ''}.`,
         'PREVENT Stop-Gate Complete'
       );
     } catch (err) {
       toast.error(err.message || 'PREVENT readiness gate failed.', 'PREVENT Error');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleSynthesizeRule = async ({ regulatoryText, targetMarket = 'US_FDA', aiMode = globalAiMode }) => {
+    setBusyAction('synthesize_rule');
+    try {
+      const res = await udiApi.synthesizeRule({
+        regulatoryText,
+        targetMarket,
+        aiMode,
+        actor: 'Regulatory Data Steward',
+        role: activeRole,
+      });
+      const eng = res?.ai_telemetry?.engine_used || 'deterministic_parser';
+      toast.success(
+        `Drafted rule ${res.draft_rule?.rule_id} (${res.draft_rule?.impact}) via ${eng}. Review and approve to append.`,
+        'AI Rule Draft Ready'
+      );
+      return res;
+    } catch (err) {
+      toast.error(err.message || 'Failed to synthesize UDI rule.', 'Rule Synthesis Error');
+      return null;
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleDraftJustification = async ({ exceptionId, decision, aiMode = globalAiMode }) => {
+    setBusyAction('draft_justification');
+    try {
+      const res = await udiApi.draftJustification({
+        exceptionId,
+        decision,
+        aiMode,
+        actor: 'Regulatory Data Steward',
+      });
+      const eng = res?.ai_telemetry?.engine_used || 'deterministic_template';
+      toast.info(`Drafted 21 CFR Part 11 rationale via ${eng}. Review before signing.`, 'AI Copilot Draft Ready');
+      return res;
+    } catch (err) {
+      toast.error(err.message || 'Failed to draft justification.', 'Copilot Error');
+      return null;
     } finally {
       setBusyAction('');
     }
@@ -243,6 +321,16 @@ export default function UdiGovernancePage() {
             workspace={workspace}
             activeRole={activeRole}
             onRoleChange={setActiveRole}
+            globalAiMode={globalAiMode}
+            onGlobalAiModeChange={(nextMode) => {
+              setGlobalAiMode(nextMode);
+              const labels = {
+                smart_auto: 'Smart Auto (Deterministic first, escalates on ambiguity)',
+                deterministic: 'Deterministic Only (0 LLM calls)',
+                deep_llm: 'Deep AI (Governed LLM Gateway enabled)',
+              };
+              toast.info(`Global UDI AI Mode set to ${labels[nextMode] || nextMode}.`, 'AI Routing Updated');
+            }}
             onUploadUdiFile={handleUploadUdiFile}
             onDeleteUdiSource={handleDeleteUdiSource}
             onRunRecover={handleRunRecover}
@@ -271,10 +359,13 @@ export default function UdiGovernancePage() {
             onHeightChange={setTelemetryHeight}
             workspace={workspace}
             activeRole={activeRole}
+            globalAiMode={globalAiMode}
             onRefreshWorkspace={handleVerifyChain}
             onDeleteSource={handleDeleteUdiSource}
             onSaveRules={handleSaveRules}
+            onSynthesizeRule={handleSynthesizeRule}
             onDecideRemediation={handleDecideRemediation}
+            onDraftJustification={handleDraftJustification}
             busyAction={busyAction}
           />
         </div>

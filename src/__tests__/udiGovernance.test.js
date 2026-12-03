@@ -42,6 +42,22 @@ describe('UDI Regulatory Governance Studio Integration', () => {
     expect(fetch.mock.calls[3][0]).toBe(`${API_BASE_URL}/udi/remediation/decide`);
     expect(fetch.mock.calls[3][1].method).toBe('POST');
 
+    await udiApi.synthesizeRule({
+      regulatoryText: 'Per FDA 21 CFR 830.50, sterility changes require a new GTIN.',
+      targetMarket: 'US_FDA',
+      aiMode: 'smart_auto',
+    });
+    expect(fetch.mock.calls[4][0]).toBe(`${API_BASE_URL}/udi/rules/synthesize`);
+    expect(fetch.mock.calls[4][1].method).toBe('POST');
+
+    await udiApi.draftJustification({
+      exceptionId: 'EXC_123',
+      decision: 'APPROVE_GTIN_REISSUE',
+      aiMode: 'smart_auto',
+    });
+    expect(fetch.mock.calls[5][0]).toBe(`${API_BASE_URL}/udi/remediation/draft-justification`);
+    expect(fetch.mock.calls[5][1].method).toBe('POST');
+
     expect(udiApi.getExportUrl('xlsx')).toBe(`${API_BASE_URL}/udi/export?format=xlsx`);
     expect(udiApi.getExportUrl('csv')).toBe(`${API_BASE_URL}/udi/export?format=csv`);
   });

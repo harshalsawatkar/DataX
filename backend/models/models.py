@@ -245,6 +245,8 @@ class UdiUploadSourceRequest(BaseModel):
     contentBase64: Optional[str] = None
     parsedSheets: Optional[Dict[str, List[Dict[str, Any]]]] = None
     records: Optional[List[Dict[str, Any]]] = None
+    aiMode: str = "smart_auto"  # deterministic | smart_auto | deep_llm
+    aiConfidenceThreshold: float = 0.85
     actor: str = "Regulatory Data Steward"
     role: str = "Regulatory Data Steward"
     tenantId: Optional[str] = None
@@ -254,6 +256,9 @@ class UdiRecoverRunRequest(BaseModel):
     targetMarket: Optional[str] = "ALL"
     attributeScope: Optional[List[str]] = None
     fuzzyThreshold: float = 0.86
+    aiMode: str = "smart_auto"  # deterministic | smart_auto | deep_llm
+    aiConfidenceThreshold: float = 0.85
+    nodeAiConfigs: Optional[Dict[str, Dict[str, Any]]] = None
     actor: str = "Regulatory Data Steward"
     role: str = "Regulatory Data Steward"
     tenantId: Optional[str] = None
@@ -263,6 +268,9 @@ class UdiPreventGateRequest(BaseModel):
     productRecords: Optional[List[Dict[str, Any]]] = None
     targetMarket: str = "US_FDA"
     strictnessMode: str = "STRICT"
+    aiMode: str = "smart_auto"  # deterministic | smart_auto | deep_llm
+    aiConfidenceThreshold: float = 0.85
+    nodeAiConfigs: Optional[Dict[str, Dict[str, Any]]] = None
     actor: str = "Regulatory Data Steward"
     tenantId: Optional[str] = None
 
@@ -281,4 +289,21 @@ class UdiRulesUpdateRequest(BaseModel):
     trueNorthMatrix: Optional[List[Dict[str, Any]]] = None
     actor: str = "Regulatory Data Steward"
     role: str = "Regulatory Data Steward"
+    tenantId: Optional[str] = None
+
+
+class UdiRuleSynthesizeRequest(BaseModel):
+    regulatoryText: str
+    targetMarket: str = "US_FDA"
+    aiMode: str = "smart_auto"  # deterministic | smart_auto | deep_llm
+    actor: str = "Regulatory Data Steward"
+    role: str = "Compliance Controller"
+    tenantId: Optional[str] = None
+
+
+class UdiDraftJustificationRequest(BaseModel):
+    exceptionId: str
+    decision: str = "APPROVE_GTIN_REISSUE"
+    aiMode: str = "smart_auto"
+    actor: str = "Regulatory Data Steward"
     tenantId: Optional[str] = None

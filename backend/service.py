@@ -79,6 +79,8 @@ from models import (
     UdiPreventGateRequest,
     UdiRemediationActionRequest,
     UdiRulesUpdateRequest,
+    UdiRuleSynthesizeRequest,
+    UdiDraftJustificationRequest,
 )
 from vault import (
     load_threads,
@@ -3287,6 +3289,8 @@ def api_udi_upload_source(request: Request, req: UdiUploadSourceRequest):
             content_base64=req.contentBase64,
             parsed_sheets=req.parsedSheets,
             records=req.records,
+            ai_mode=req.aiMode,
+            ai_confidence_threshold=req.aiConfidenceThreshold,
             actor=req.actor,
             role=role,
         )
@@ -3338,6 +3342,38 @@ def api_udi_update_rules(request: Request, req: UdiRulesUpdateRequest):
         raise HTTPException(status_code=403, detail=str(e))
 
 
+@app.post("/udi/rules/synthesize")
+@app.post("/api/udi/rules/synthesize")
+def api_udi_synthesize_rule(request: Request, req: UdiRuleSynthesizeRequest):
+    tid = _resolve_fmd_tenant(request, req.tenantId)
+    try:
+        return udi_governance_engine.synthesize_udi_rule_from_text(
+            tid=tid,
+            regulatory_text=req.regulatoryText,
+            target_market=req.targetMarket,
+            ai_mode=req.aiMode,
+            actor=req.actor,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/udi/remediation/draft-justification")
+@app.post("/api/udi/remediation/draft-justification")
+def api_udi_draft_justification(request: Request, req: UdiDraftJustificationRequest):
+    tid = _resolve_fmd_tenant(request, req.tenantId)
+    try:
+        return udi_governance_engine.draft_udi_remediation_justification(
+            tid=tid,
+            exception_id=req.exceptionId,
+            decision=req.decision,
+            ai_mode=req.aiMode,
+            actor=req.actor,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/udi/recover/run")
 @app.post("/api/udi/recover/run")
 def api_udi_recover_run(request: Request, req: Optional[UdiRecoverRunRequest] = None):
@@ -3349,6 +3385,9 @@ def api_udi_recover_run(request: Request, req: Optional[UdiRecoverRunRequest] = 
             target_market=req.targetMarket if req else "ALL",
             attribute_scope=req.attributeScope if req else None,
             fuzzy_threshold=req.fuzzyThreshold if req else 0.86,
+            ai_mode=req.aiMode if req else "smart_auto",
+            ai_confidence_threshold=req.aiConfidenceThreshold if req else 0.85,
+            node_ai_configs=req.nodeAiConfigs if req else None,
             actor=req.actor if req else "Regulatory Data Steward",
             role=role,
         )
@@ -3366,6 +3405,9 @@ def api_udi_prevent_gate(request: Request, req: Optional[UdiPreventGateRequest] 
             product_records=req.productRecords if req else None,
             target_market=req.targetMarket if req else "US_FDA",
             strictness_mode=req.strictnessMode if req else "STRICT",
+            ai_mode=req.aiMode if req else "smart_auto",
+            ai_confidence_threshold=req.aiConfidenceThreshold if req else 0.85,
+            node_ai_configs=req.nodeAiConfigs if req else None,
             actor=req.actor if req else "Regulatory Data Steward",
         )
     except ValueError as e:

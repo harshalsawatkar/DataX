@@ -179,12 +179,16 @@ export const udiApi = {
     apiRequest('/udi/workspace/reset', { method: 'POST', body: payload }),
   updateRules: (payload) =>
     apiRequest('/udi/rules/update', { method: 'POST', body: payload }),
+  synthesizeRule: (payload) =>
+    apiRequest('/udi/rules/synthesize', { method: 'POST', body: payload, timeoutMs: 45000 }),
   runRecover: (payload = {}) =>
     apiRequest('/udi/recover/run', { method: 'POST', body: payload, timeoutMs: 60000 }),
   runPreventGate: (payload = {}) =>
     apiRequest('/udi/prevent/gate', { method: 'POST', body: payload, timeoutMs: 60000 }),
   decideRemediation: (payload) =>
     apiRequest('/udi/remediation/decide', { method: 'POST', body: payload }),
+  draftJustification: (payload) =>
+    apiRequest('/udi/remediation/draft-justification', { method: 'POST', body: payload, timeoutMs: 45000 }),
   getExportUrl: (format = 'xlsx') => `${API_BASE_URL}/udi/export?format=${encodeURIComponent(format)}`,
 };
 
