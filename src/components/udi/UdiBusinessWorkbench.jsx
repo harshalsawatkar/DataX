@@ -147,9 +147,13 @@ export default function UdiBusinessWorkbench({
     setEditableMatrix(workspace?.true_north_matrix || []);
   }, [workspace?.decision_rules, workspace?.true_north_matrix]);
 
-  // Auto-collapse dropzone once audit results exist so screen stays calm and spacious
+  // Auto-collapse dropzone once audit results exist; auto-reopen when cleared (+ New Audit)
   useEffect(() => {
-    if (hasResults) setShowDropzone(false);
+    if (hasResults) {
+      setShowDropzone(false);
+    } else {
+      setShowDropzone(true);
+    }
   }, [hasResults]);
 
   const discrepancies = recoverRun?.discrepancies || [];
@@ -262,32 +266,50 @@ export default function UdiBusinessWorkbench({
           </div>
         )}
 
-        {/* STEP 1: Collapsible Source Intake Bar */}
+        {/* STEP 1: Prominent Source Ingestion Bar */}
         {!showDropzone && hasResults ? (
           <div className="rounded-2xl bg-white dark:bg-[#18181C] border border-[#E2E8F0] dark:border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-bold text-[#0A0F1F] dark:text-white">
-                {totalFiles} Source File{totalFiles === 1 ? '' : 's'} Loaded
+              <span className="font-bold text-[#0A0F1F] dark:text-white inline-flex items-center gap-1.5">
+                <Upload className="w-3.5 h-3.5 text-[#2D55F5]" />
+                Data Ingestion ({totalFiles} file{totalFiles === 1 ? '' : 's'} · {totalRecords.toLocaleString()} rows)
               </span>
-              <span className="text-slate-400">·</span>
-              <span className="text-slate-600 dark:text-slate-300">
-                {totalRecords.toLocaleString()} structured records
-                {ifuDocs.length > 0 ? ` · ${ifuDocs.length} IFU doc` : ''}
-              </span>
-              <div className="hidden md:flex items-center gap-1.5 ml-2">
-                {sourcePresence.ha && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ GUDID</span>}
-                {sourcePresence.sap && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ SAP ERP</span>}
-                {sourcePresence.veeva && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Veeva RIM</span>}
-                {sourcePresence.ifu && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">✓ IFU PDF</span>}
+              <div className="flex flex-wrap items-center gap-1.5 ml-1">
+                {[
+                  { key: 'ha', label: 'FDA GUDID', loaded: sourcePresence.ha },
+                  { key: 'sap', label: 'SAP ERP', loaded: sourcePresence.sap },
+                  { key: 'veeva', label: 'Veeva RIM', loaded: sourcePresence.veeva },
+                  { key: 'ifu', label: 'IFU PDF', loaded: sourcePresence.ifu },
+                ].map((slot) =>
+                  slot.loaded ? (
+                    <span
+                      key={slot.key}
+                      className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    >
+                      ✓ {slot.label}
+                    </span>
+                  ) : (
+                    <button
+                      key={slot.key}
+                      type="button"
+                      onClick={() => setShowDropzone(true)}
+                      className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-dashed border-slate-300 text-slate-500 hover:border-[#2D55F5] hover:text-[#2D55F5] hover:bg-blue-50/50 cursor-pointer transition-colors"
+                      title={`Click to ingest ${slot.label}`}
+                    >
+                      + Ingest {slot.label}
+                    </button>
+                  )
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowDropzone(true)}
-                className="px-3 py-1.5 rounded-full border border-[#CDD2DE] dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-full border border-[#2D55F5]/40 bg-blue-50/70 hover:bg-blue-100/70 text-xs font-semibold text-[#2D55F5] inline-flex items-center gap-1.5 cursor-pointer"
               >
-                Manage Files
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload / Ingest Files</span>
               </button>
               <button
                 type="button"

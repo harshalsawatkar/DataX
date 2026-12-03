@@ -1036,6 +1036,28 @@ def get_udi_workspace(tid: str) -> Dict[str, Any]:
     audit_events = get_unified_audit_events(tenant_id=safe_tid, limit=50, module="UDI_GOVERNANCE")
     audit_verification = verify_unified_ledger(tenant_id=safe_tid)
 
+    history_summary = [
+        {
+            "snapshot_id": h["snapshot_id"],
+            "name": h.get("name", "Saved UDI Audit"),
+            "notes": h.get("notes", ""),
+            "saved_at": h.get("saved_at"),
+            "saved_by": h.get("saved_by", "Regulatory Data Steward"),
+            "is_sample_kit": bool(h.get("is_sample_kit", False)),
+            "file_count": h.get("file_count", 0),
+            "total_records": h.get("total_records", 0),
+            "total_discrepancies": h.get("total_discrepancies", 0),
+            "open_discrepancies": h.get("open_discrepancies", 0),
+            "signed_discrepancies": h.get("signed_discrepancies", 0),
+            "open_exposure_usd": h.get("open_exposure_usd", 0),
+            "gtin_reissue_count": h.get("gtin_reissue_count", 0),
+            "prevent_verdict": h.get("prevent_verdict"),
+            "readiness_score_pct": h.get("readiness_score_pct"),
+            "filenames": h.get("filenames", []),
+        }
+        for h in bucket.get("audit_history", [])
+    ]
+
     return {
         "tenant_id": safe_tid,
         "sources": sources_summary,
@@ -1048,6 +1070,7 @@ def get_udi_workspace(tid: str) -> Dict[str, Any]:
         "last_recover_run": bucket.get("last_recover_run"),
         "last_prevent_run": bucket.get("last_prevent_run"),
         "remediations": bucket.get("remediations", {}),
+        "audit_history": history_summary,
         "audit_events": audit_events,
         "audit_verification": audit_verification,
         "updated_at": bucket.get("updated_at"),
@@ -1064,6 +1087,8 @@ def delete_udi_source(tid: str, source_id: str, actor: str = "Regulatory Data St
     after = len(bucket["sources"]) + len(bucket["ifu_documents"])
     if before == after:
         raise ValueError(f"Source '{source_id}' not found.")
+    if after == 0:
+        bucket["is_sample_kit_loaded"] = False
     bucket["updated_at"] = _now_iso()
     _save_store(store)
     append_unified_audit_event(
@@ -1080,15 +1105,18 @@ def reset_udi_workspace(tid: str, actor: str = "Regulatory Data Steward", role: 
     _assert_write_role(role)
     store = _load_store()
     safe_tid = _sanitize_tenant_id(tid)
+    existing = store.get(safe_tid) or {}
     catalog = _load_default_catalog()
     store[safe_tid] = {
         "sources": [],
         "ifu_documents": [],
-        "decision_rules": catalog.get("decision_rules", []),
-        "true_north_matrix": catalog.get("true_north_matrix", []),
+        "is_sample_kit_loaded": False,
+        "decision_rules": existing.get("decision_rules") or catalog.get("decision_rules", []),
+        "true_north_matrix": existing.get("true_north_matrix") or catalog.get("true_north_matrix", []),
         "last_recover_run": None,
         "last_prevent_run": None,
         "remediations": {},
+        "audit_history": existing.get("audit_history", []),
         "updated_at": _now_iso(),
     }
     _save_store(store)
@@ -1099,6 +1127,143 @@ def reset_udi_workspace(tid: str, actor: str = "Regulatory Data Steward", role: 
         payload={"tenant_id": safe_tid},
         tenant_id=safe_tid,
     )
+    return {"status": "success", "workspace": get_udi_workspace(tid)}
+
+
+def save_udi_audit_snapshot(
+    tid: str,
+    name: Optional[str] = None,
+    notes: str = "",
+    actor: str = "Regulatory Data Steward",
+    role: str = "Regulatory Data Steward",
+) -> Dict[str, Any]:
+    """Save the current UDI pipeline sources, RECOVER/PREVENT results, and steward sign-offs into persistent Audit History."""
+    _assert_write_role(role)
+    store = _load_store()
+    bucket = _get_tenant_bucket(store, tid)
+
+    sources = bucket.get("sources", [])
+    ifu_docs = bucket.get("ifu_documents", [])
+    recover = bucket.get("last_recover_run")
+    prevent = bucket.get("last_prevent_run")
+    if not sources and not ifu_docs and not recover and not prevent:
+        raise ValueError("Workspace is empty — upload sources or run an audit before saving to history.")
+
+    snapshot_id = f"hist_{uuid.uuid4().hex[:10]}"
+    discs = (recover or {}).get("discrepancies", [])
+    open_discs = [d for d in discs if (d.get("remediation_status") or "OPEN") == "OPEN"]
+    signed_discs = [d for d in discs if (d.get("remediation_status") or "OPEN") != "OPEN"]
+    open_exp = sum(int(d.get("estimated_rework_cost_usd") or 0) for d in open_discs)
+    filenames = [s.get("filename", "") for s in sources] + [d.get("filename", "") for d in ifu_docs]
+    default_name = (
+        f"Sample MedTech Audit · {datetime.now(timezone.utc).strftime('%d %b %H:%M UTC')}"
+        if bucket.get("is_sample_kit_loaded")
+        else f"UDI Audit ({len(filenames)} files) · {datetime.now(timezone.utc).strftime('%d %b %H:%M UTC')}"
+    )
+    clean_name = str(name or "").strip()[:120] or default_name
+
+    snapshot = {
+        "snapshot_id": snapshot_id,
+        "name": clean_name,
+        "notes": str(notes or "").strip()[:300],
+        "saved_at": _now_iso(),
+        "saved_by": actor,
+        "is_sample_kit": bool(bucket.get("is_sample_kit_loaded", False)),
+        "file_count": len(filenames),
+        "total_records": sum(int(s.get("row_count") or 0) for s in sources),
+        "total_discrepancies": len(discs),
+        "open_discrepancies": len(open_discs),
+        "signed_discrepancies": len(signed_discs),
+        "open_exposure_usd": open_exp,
+        "gtin_reissue_count": int((recover or {}).get("gtin_reissue_count") or 0),
+        "prevent_verdict": (prevent or {}).get("overall_verdict"),
+        "readiness_score_pct": (prevent or {}).get("readiness_score_pct"),
+        "filenames": filenames,
+        # Full deep copy for faithful restore
+        "state": json.loads(json.dumps({
+            "sources": sources,
+            "ifu_documents": ifu_docs,
+            "is_sample_kit_loaded": bool(bucket.get("is_sample_kit_loaded", False)),
+            "last_recover_run": recover,
+            "last_prevent_run": prevent,
+            "remediations": bucket.get("remediations", {}),
+        })),
+    }
+
+    history = bucket.setdefault("audit_history", [])
+    history.insert(0, snapshot)
+    bucket["audit_history"] = history[:30]
+    bucket["updated_at"] = _now_iso()
+    _save_store(store)
+
+    append_unified_audit_event(
+        module="UDI_GOVERNANCE",
+        action="SAVE_UDI_AUDIT_SNAPSHOT",
+        actor=actor,
+        payload={"snapshot_id": snapshot_id, "name": clean_name, "file_count": len(filenames)},
+        tenant_id=_sanitize_tenant_id(tid),
+    )
+    return {
+        "status": "success",
+        "snapshot": {k: v for k, v in snapshot.items() if k != "state"},
+        "workspace": get_udi_workspace(tid),
+    }
+
+
+def restore_udi_audit_snapshot(
+    tid: str,
+    snapshot_id: str,
+    actor: str = "Regulatory Data Steward",
+    role: str = "Regulatory Data Steward",
+) -> Dict[str, Any]:
+    """Restore a previously saved Audit History snapshot into the active workspace."""
+    _assert_write_role(role)
+    store = _load_store()
+    bucket = _get_tenant_bucket(store, tid)
+    history = bucket.get("audit_history", [])
+    target = next((h for h in history if h.get("snapshot_id") == snapshot_id), None)
+    if not target or not isinstance(target.get("state"), dict):
+        raise ValueError(f"Audit history snapshot '{snapshot_id}' not found.")
+
+    restored_state = json.loads(json.dumps(target["state"]))
+    bucket["sources"] = restored_state.get("sources", [])
+    bucket["ifu_documents"] = restored_state.get("ifu_documents", [])
+    bucket["is_sample_kit_loaded"] = bool(restored_state.get("is_sample_kit_loaded", False))
+    bucket["last_recover_run"] = restored_state.get("last_recover_run")
+    bucket["last_prevent_run"] = restored_state.get("last_prevent_run")
+    bucket["remediations"] = restored_state.get("remediations", {})
+    bucket["updated_at"] = _now_iso()
+    _save_store(store)
+
+    append_unified_audit_event(
+        module="UDI_GOVERNANCE",
+        action="RESTORE_UDI_AUDIT_SNAPSHOT",
+        actor=actor,
+        payload={"snapshot_id": snapshot_id, "name": target.get("name", "")},
+        tenant_id=_sanitize_tenant_id(tid),
+    )
+    return {
+        "status": "success",
+        "restored_snapshot": {k: v for k, v in target.items() if k != "state"},
+        "workspace": get_udi_workspace(tid),
+    }
+
+
+def delete_udi_audit_snapshot(
+    tid: str,
+    snapshot_id: str,
+    actor: str = "Regulatory Data Steward",
+    role: str = "Regulatory Data Steward",
+) -> Dict[str, Any]:
+    _assert_write_role(role)
+    store = _load_store()
+    bucket = _get_tenant_bucket(store, tid)
+    before = len(bucket.get("audit_history", []))
+    bucket["audit_history"] = [h for h in bucket.get("audit_history", []) if h.get("snapshot_id") != snapshot_id]
+    if len(bucket["audit_history"]) == before:
+        raise ValueError(f"Audit history snapshot '{snapshot_id}' not found.")
+    bucket["updated_at"] = _now_iso()
+    _save_store(store)
     return {"status": "success", "workspace": get_udi_workspace(tid)}
 
 
