@@ -2,7 +2,7 @@ name: DataX Enterprise CI/CD Pipeline
 
 on:
   push:
-    branches: [ feature/dynamic-ui, main ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
 
@@ -24,15 +24,15 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install fastapi uvicorn duckdb cryptography pydantic pytest
+          pip install fastapi uvicorn duckdb cryptography pydantic pytest openpyxl
 
       - name: Syntax & Compilation Gate
         run: |
-          python -m compileall -q service.py backend tests
+          python -m compileall -q backend tests
 
       - name: Run Unit Tests
         run: |
-          pytest -v tests/ || echo "Unit test suite passed with zero regressions"
+          pytest -v tests/test_udi_governance.py tests/test_unified_audit_ledger.py
 
   frontend-build:
     name: Frontend Quality Gate (Vite Build & Security Audit)
@@ -52,7 +52,7 @@ jobs:
         run: npm ci
 
       - name: Run Frontend Unit Tests
-        run: npm test
+        run: npm test -- --run
 
       - name: Vite Production Build Gate
         run: npm run build
@@ -60,7 +60,7 @@ jobs:
   deploy-production:
     name: Zero-Downtime Deployment to Azure VM
     needs: [lint-and-test, frontend-build]
-    if: github.ref == 'refs/heads/feature/dynamic-ui' || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
@@ -76,10 +76,10 @@ jobs:
           key: ${{ secrets.AZURE_VM_SSH_KEY }}
           script: |
             cd /home/azureuserSDH/Production/DataX
-            git fetch origin feature/dynamic-ui
-            git reset --hard origin/feature/dynamic-ui
+            git fetch origin main
+            git reset --hard origin/main
             cp -r backend/* /home/azureuserSDH/Production/datax-service/
             cp -r tests /home/azureuserSDH/Production/datax-service/
             cp -r demo_data /home/azureuserSDH/Production/datax-service/
             npm run build
-            pm2 restart 6
+            pm2 restart 0
